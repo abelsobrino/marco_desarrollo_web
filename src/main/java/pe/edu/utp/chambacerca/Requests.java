@@ -1,0 +1,33 @@
+package pe.edu.utp.chambacerca;
+import jakarta.validation.constraints.*;
+import java.math.BigDecimal;
+import java.time.*;
+
+record PerfilRequest(
+ @NotNull Integer distrito_id,
+ @NotNull @Size(max=2000) String presentacion,
+ boolean ofrece_servicios,
+ @Size(max=300) String foto_path
+){}
+record PublicacionRequest(
+ @NotBlank @Size(min=5,max=120) String titulo,
+ @NotBlank @Size(min=20,max=4000) String descripcion,
+ @NotNull Integer oficio_id,
+ @NotNull Integer distrito_id,
+ @NotNull @FutureOrPresent LocalDate fecha,
+ @NotNull @DecimalMin("0.01") BigDecimal pago,
+ @NotNull @Pattern(regexp="Por trabajo|Por día|Por hora") String modalidad_pago
+){}
+record ExternoRequest(
+ @NotBlank @Size(min=5,max=120) String titulo,
+ @NotNull LocalDate fecha,
+ @NotNull LocalTime hora_inicio,
+ @NotNull LocalTime hora_fin,
+ @NotNull @Size(max=250) String lugar,
+ @NotNull @Size(max=120) String cliente,
+ @NotNull @Size(max=1500) String detalles
+){
+ @AssertTrue(message="La hora final debe ser posterior al inicio")
+ public boolean isHorarioValido(){return hora_inicio==null||hora_fin==null||hora_fin.isAfter(hora_inicio);}
+}
+record EstadoExternoRequest(@NotNull @Pattern(regexp="finalizado|cancelado") String estado){}

@@ -1,0 +1,7 @@
+**/.git
+**/.secrets
+**/.env
+**/.env.*
+**/target
+netlify-public
+.vscode

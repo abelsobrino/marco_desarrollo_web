@@ -16,7 +16,7 @@ $("#validarDni").onclick = () => run(async () => {
   requireDB();
   const dni = $("#registroDni").value.trim();
   if (!/^\d{8}$/.test(dni)) throw new Error("El DNI debe tener ocho números.");
-  const {data, error} = await db.functions.invoke("registro-dni", {body:{accion:"validar",dni}});
+  const {data, error} = apiEnabled() ? {data:await apiRequest('/api/registro-dni',{method:'POST',body:{accion:'validar',dni}}),error:null} : await db.functions.invoke("registro-dni", {body:{accion:"validar",dni}});
   if (error || data?.error) throw new Error(data?.error || "No se pudo consultar el DNI.");
   if (!data?.ok || !data?.nombre) throw new Error("No se encontraron los nombres del DNI.");
   dniValidated = {dni, nombre:data.nombre};
@@ -32,6 +32,7 @@ function bindDirectButtons() {
   }, button));
 }
 async function refreshDirectInbox() {
+  if(apiEnabled()) { directInboxRows = await apiRequest('/api/directas');return; }
   directInboxRows = await checked(db.from("conversaciones_directas")
     .select("id,cliente_id,trabajador_id,creado_en").or(`cliente_id.eq.${user.id},trabajador_id.eq.${user.id}`).order("creado_en",{ascending:false}));
   if(!directInboxRows.length) return;
@@ -51,30 +52,32 @@ function appendDirectInbox(){
 }
 async function loadDirectMessages(){
   const id = conversation.slice(7);
-  const rows = await checked(db.from("mensajes_directos").select("id,autor_id,contenido,creado_en,leido_en").eq("conversacion_id",id).order("creado_en").limit(500));
+  const rows = apiEnabled() ? await apiRequest(`/api/directas/${id}/mensajes`) : await checked(db.from("mensajes_directos").select("id,autor_id,contenido,creado_en,leido_en").eq("conversacion_id",id).order("creado_en").limit(500));
   if(conversation !== "direct:"+id) return;
   $("#mensajes").innerHTML = rows.map(m=>`<div class="message ${m.autor_id===user.id?"mine":""}"><strong>${m.autor_id===user.id?"Tú":"Contacto"}</strong><p>${esc(m.contenido)}</p><small>${esc(new Date(m.creado_en).toLocaleString("es-PE"))}</small></div>`).join("") || "<p>Inicia la conversación para coordinar el servicio.</p>";
   const unread=rows.filter(m=>m.autor_id!==user.id&&!m.leido_en).map(m=>m.id);
-  if(unread.length && !document.hidden) await checked(db.from("mensajes_directos").update({leido_en:new Date().toISOString()}).in("id",unread));
+  if(!apiEnabled() && unread.length && !document.hidden) await checked(db.from("mensajes_directos").update({leido_en:new Date().toISOString()}).in("id",unread));
 }
 async function sendDirectMessage(f,form){
   const message = String(f.get("contenido")||"").trim();
   if(!message || message.length>2000) throw new Error("Mensaje inválido.");
-  await checked(db.from("mensajes_directos").insert({conversacion_id:conversation.slice(7), autor_id:user.id,contenido:message}));
+  if(apiEnabled()) await apiRequest(`/api/directas/${conversation.slice(7)}/mensajes`,{method:'POST',body:{contenido:message}});
+  else await checked(db.from("mensajes_directos").insert({conversacion_id:conversation.slice(7), autor_id:user.id,contenido:message}));
   form.reset(); await loadDirectMessages(); await refreshInbox();
 }
 async function refreshNotifications(){
   if(!user || !db) return;
-  const rows = await checked(db.from("notificaciones").select("id,titulo,detalle,leida,creada_en").eq("usuario_id",user.id).order("creada_en",{ascending:false}).limit(60));
+  const rows = apiEnabled() ? await apiRequest('/api/notificaciones') : await checked(db.from("notificaciones").select("id,titulo,detalle,leida,creada_en").eq("usuario_id",user.id).order("creada_en",{ascending:false}).limit(60));
   const pending=rows.filter(r=>!r.leida).length;
   const badge=$("#badgeNotificaciones"); badge.textContent=pending>99?"99+":pending;badge.hidden=!pending;
   if(activeView==="notificaciones") $("#listaNotificaciones").innerHTML=rows.map(r=>`<article class="notification-item ${r.leida?"":"pending"}"><strong>${esc(r.titulo)}</strong><p>${esc(r.detalle)}</p><small>${esc(new Date(r.creada_en).toLocaleString("es-PE"))}</small>${r.leida?"":`<button data-notification="${esc(r.id)}">Marcar leída</button>`}</article>`).join("")||"<p>Sin notificaciones por ahora.</p>";
   $("#listaNotificaciones").querySelectorAll("[data-notification]").forEach(b=>b.onclick=()=>run(async()=>{
-    await checked(db.from("notificaciones").update({leida:true}).eq("id",b.dataset.notification).eq("usuario_id",user.id));await refreshNotifications();
+    if(apiEnabled()) await apiRequest(`/api/notificaciones/${b.dataset.notification}/leida`,{method:'PATCH'});
+    else await checked(db.from("notificaciones").update({leida:true}).eq("id",b.dataset.notification).eq("usuario_id",user.id));await refreshNotifications();
   },b));
 }
 $("#leerTodas").onclick=()=>run(async()=>{
-  requireUser(); await checked(db.from("notificaciones").update({leida:true}).eq("usuario_id",user.id).eq("leida",false)); await refreshNotifications();
+  requireUser(); if(apiEnabled())await apiRequest('/api/notificaciones/leer-todas',{method:'POST'});else await checked(db.from("notificaciones").update({leida:true}).eq("usuario_id",user.id).eq("leida",false));await refreshNotifications();
 });
 function stopNotifications(){clearInterval(notificationTimer); notificationTimer=null;if(notificationChannel&&db)db.removeChannel(notificationChannel);notificationChannel=null;$("#badgeNotificaciones").hidden=true;}
 function startNotifications(){

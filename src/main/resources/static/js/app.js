@@ -14,6 +14,7 @@ async function start() {
       "No se pudo cargar Supabase. Revisa tu conexión a Internet.",
     );
   db = window.supabase.createClient(config.supabaseUrl, config.supabaseKey);
+  installSpringRpc();
   db.auth.onAuthStateChange((event, session) => {
     user = session?.user || null;
     syncUser();
@@ -29,9 +30,22 @@ async function start() {
   const session = await checked(db.auth.getSession());
   user = session.session?.user || null;
   syncUser();
+  async function loadCatalog(name, endpoint) {
+    if (apiEnabled()) {
+      try {
+        const rows = await apiRequest(endpoint);
+        if (Array.isArray(rows) && rows.length > 0 && rows.every(row => row && row.id != null && row.nombre)) return rows;
+      } catch (error) {
+        console.warn(`Catálogo ${name}: Spring no respondió correctamente; consultando Supabase.`, error);
+      }
+    }
+    const result = await db.from(name).select("*").order("nombre");
+    if (result.error) throw new Error(`No se pudo cargar ${name}: ${result.error.message}`);
+    return result.data || [];
+  }
   const [districts, skills] = await Promise.all([
-    checked(db.from("distritos").select("*").order("nombre")),
-    checked(db.from("oficios").select("*").order("nombre")),
+    loadCatalog("distritos", "/api/catalogos/distritos"),
+    loadCatalog("oficios", "/api/catalogos/oficios"),
   ]);
   catalogs = { distritos: districts, oficios: skills };
   document
@@ -55,6 +69,7 @@ async function start() {
       ),
     );
   if (user && activeView !== "recuperacion") {
+    await verifySpringSession();
     await loadSessionProfile();
 
     const savedMode = getSavedMode();

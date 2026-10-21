@@ -1,0 +1,65 @@
+package pe.edu.utp.chambacerca;
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.UUID;
+
+@Entity @Table(name="perfiles",schema="public")
+class Perfil {
+ @Id UUID id;
+ String nombre;
+ @Column(name="distrito_id") Integer distritoId;
+ String presentacion;
+ @Column(name="ofrece_servicios") boolean ofreceServicios;
+ @Column(name="foto_path") String fotoPath;
+ @Column(name="creado_en", insertable=false,updatable=false) OffsetDateTime creadoEn;
+ protected Perfil(){}
+}
+@Entity @Table(name="publicaciones",schema="public")
+class Publicacion {
+ @Id UUID id;
+ @Column(name="cliente_id") UUID clienteId;
+ @Column(name="trabajador_id") UUID trabajadorId;
+ @Column(name="oficio_id") Integer oficioId;
+ @Column(name="distrito_id") Integer distritoId;
+ String titulo;
+ @Column(length=4000) String descripcion;
+ LocalDate fecha;
+ BigDecimal pago;
+ @Column(name="modalidad_pago") String modalidadPago;
+ String estado;
+ @Column(name="creado_en",insertable=false,updatable=false) OffsetDateTime creadoEn;
+ protected Publicacion(){}
+}
+@Entity @Table(name="trabajos_externos",schema="public")
+class TrabajoExterno {
+ @Id UUID id;
+ @Column(name="trabajador_id") UUID trabajadorId;
+ String titulo;
+ LocalDate fecha;
+ @Column(name="hora_inicio") LocalTime horaInicio;
+ @Column(name="hora_fin") LocalTime horaFin;
+ String lugar;
+ String cliente;
+ String detalles;
+ String estado;
+ @Column(name="creado_en",insertable=false,updatable=false) OffsetDateTime creadoEn;
+ @Column(name="actualizado_en",insertable=false,updatable=false) OffsetDateTime actualizadoEn;
+ protected TrabajoExterno(){}
+}
+@Entity @Table(name="distritos",schema="public")
+class Distrito {
+ @Id Integer id;
+ String nombre;
+ String provincia;
+ String departamento;
+ BigDecimal latitud;
+ BigDecimal longitud;
+ protected Distrito(){}
+}
+@Entity @Table(name="oficios",schema="public")
+class Oficio {
+ @Id Integer id;
+ String nombre;
+ protected Oficio(){}
+}

@@ -85,10 +85,9 @@ onSubmit("#registro", async (f, form) => {
   assertPassword(password, String(f.get("confirmar_password") || ""));
   if (!dniValidated || dniValidated.dni !== dni || dniValidated.nombre !== nombre) throw new Error("Primero consulta el DNI.");
   if (!f.has("acepto")) throw new Error("Acepta los términos y condiciones.");
-  const { data, error } = await db.functions.invoke("registro-dni", {
-    body: { accion: "registrar", dni, fecha_nacimiento: fecha,
-      email: String(f.get("email") || "").trim(), password, acepto: true }
-  });
+  const registroBody = { accion: "registrar", dni, fecha_nacimiento: fecha,
+    email: String(f.get("email") || "").trim(), password, acepto: true };
+  const {data,error} = apiEnabled() ? {data:await apiRequest('/api/registro-dni',{method:'POST',body:registroBody}),error:null} : await db.functions.invoke("registro-dni",{body:registroBody});
   if (error || data?.error || !data?.ok) throw new Error(data?.error || "No se pudo completar el registro.");
   dniValidated = null;
   form.reset();

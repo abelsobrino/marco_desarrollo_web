@@ -120,12 +120,14 @@ async function refreshInbox() {
   const owner = user.id;
   try {
     const [jobsResult, directResult] = await Promise.allSettled([
-      db.rpc("bandeja_mensajes"),
+      apiEnabled() ? apiRequest("/api/chats/postulaciones").then(data=>({data,error:null})).catch(error=>({data:null,error})) : db.rpc("bandeja_mensajes"),
       refreshDirectInbox(),
     ]);
     if (owner !== user?.id) return;
     const jobs = jobsResult.status === "fulfilled" ? jobsResult.value : null;
-    inboxRows = jobs && !jobs.error ? jobs.data || [] : [];
+    if (jobs?.error && apiEnabled() && (jobs.error.status === 401 || jobs.error.status === 403)) useSupabaseFallback();
+    const resolvedJobs = jobs?.error && !apiEnabled() ? await db.rpc('bandeja_mensajes') : jobs;
+    inboxRows = resolvedJobs && !resolvedJobs.error ? resolvedJobs.data || [] : [];
     if (directResult.status === "rejected") directInboxRows = [];
     const directCount = await db.from("mensajes_directos")
       .select("id", {count: "exact", head: true})
@@ -140,7 +142,7 @@ async function refreshInbox() {
     if (mobileBadge) { mobileBadge.textContent = badge.textContent; mobileBadge.hidden = count === 0; }
     $("#btnMensajes").setAttribute("aria-label", count ? `Mensajes, ${count} sin leer` : "Mensajes");
     $("#btnMensajes").title = count ? `${count} mensajes sin leer` : "Mensajes";
-    $("#estadoBandeja").textContent = jobs?.error && !directInboxRows.length
+    $("#estadoBandeja").textContent = resolvedJobs?.error && !directInboxRows.length
       ? "Los chats de postulaciones aún no están disponibles. Comprueba la configuración de Supabase."
       : "";
     if (activeView === "bandeja") renderInbox();

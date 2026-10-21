@@ -86,17 +86,14 @@ onSubmit("#perfilForm", async (f, form) => {
     uploaded = true;
   }
   try {
-    await checked(
-      db
-        .from("perfiles")
-        .update({
-          distrito_id: Number(f.get("distrito_id")),
-          presentacion: f.get("presentacion").trim(),
-          ofrece_servicios: f.has("ofrece_servicios"),
-          foto_path: path,
-        })
-        .eq("id", user.id),
-    );
+    const cambios = {
+      distrito_id: Number(f.get("distrito_id")),
+      presentacion: f.get("presentacion").trim(),
+      ofrece_servicios: f.has("ofrece_servicios"),
+      foto_path: path,
+    };
+    if (apiEnabled()) await apiRequest("/api/perfiles/me", { method: "PUT", body: cambios });
+    else await checked(db.from("perfiles").update(cambios).eq("id", user.id));
   } catch (e) {
     if (uploaded) await db.storage.from("avatares").remove([path]);
     throw e;

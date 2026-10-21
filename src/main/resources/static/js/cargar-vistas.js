@@ -18,6 +18,7 @@ const vistas = [
 
 const scriptsAplicacion = [
   "js/core.js",
+  "js/api.js",
   "js/navegacion.js",
   "js/auth.js",
   "js/perfil.js",
