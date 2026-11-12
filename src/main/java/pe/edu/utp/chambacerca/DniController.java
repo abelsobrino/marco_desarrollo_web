@@ -17,7 +17,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 record DniInput(@NotBlank @Pattern(regexp="\\d{8}") String dni,
  @NotNull @Pattern(regexp="validar|registrar") String accion,
- String email,String password,LocalDate fecha_nacimiento,Boolean acepto){}
+ String email,String password,LocalDate fecha_nacimiento,Boolean acepto,String rol){}
 @RestController
 class DniController {
  private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(7)).build();
@@ -53,17 +53,18 @@ class DniController {
   if(dniToken.isBlank())throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Configura DNI_PROVIDER_TOKEN en Spring Boot");
   String email=data.email()==null?"":data.email().trim().toLowerCase(Locale.ROOT);
   if("registrar".equals(data.accion())){
+   if(data.rol()==null||!Set.of("CLIENTE","TRABAJADOR").contains(data.rol()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Elige un rol válido");
    if(!Boolean.TRUE.equals(data.acepto()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Debes aceptar los términos");
    if(data.fecha_nacimiento()==null||data.fecha_nacimiento().isAfter(LocalDate.now(ZoneId.of("America/Lima")).minusYears(18)))
     throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Debes declarar una edad de 18 años o más");
    if(!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Correo inválido");
-   if(!goodPassword(data.password()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Contraseña insegura: utiliza 8–72 caracteres, mayúscula, minúscula, número y símbolo");
+   if(!goodPassword(data.password()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Contraseña insegura: utiliza 12–72 caracteres, mayúscula, minúscula, número y símbolo");
   }
   String name=lookup(data.dni());
   if("validar".equals(data.accion()))return Map.of("ok",true,"nombre",name,"mayorEdadVerificada",false,"requiereFechaNacimiento",true);
   if(publishable.isBlank())throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Configura SUPABASE_PUBLISHABLE_KEY");
   try{
-   Map<String,Object> metadata=new LinkedHashMap<>();metadata.put("nombre",name);metadata.put("dni_consultado",true);metadata.put("identidad_verificada",false);
+   Map<String,Object> metadata=new LinkedHashMap<>();metadata.put("nombre",name);metadata.put("rol_inicial",data.rol());metadata.put("dni_consultado",true);metadata.put("identidad_verificada",false);
    metadata.put("mayor_edad_declarada",true);metadata.put("fecha_nacimiento_declarada",data.fecha_nacimiento().toString());metadata.put("acepto_terminos_en",Instant.now().toString());
    var payload=Map.of("email",email,"password",data.password(),"data",metadata);
    HttpRequest request=HttpRequest.newBuilder(URI.create(supabaseUrl.replaceAll("/+$","")+"/auth/v1/signup"))
@@ -72,7 +73,7 @@ class DniController {
    HttpResponse<String> response=http.send(request,HttpResponse.BodyHandlers.ofString());
    if(response.statusCode()==429)throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Demasiados registros, intenta más tarde");
    if(response.statusCode()<200||response.statusCode()>=300)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"No se pudo completar el registro; revisa el correo y contraseña");
-   return Map.of("ok",true,"mensaje","Revisa tu correo para confirmar la cuenta");
+   return Map.of("ok",true,"mensaje","Introduce el código de seis dígitos enviado a tu correo");
   }catch(InterruptedException e){Thread.currentThread().interrupt();throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Registro interrumpido");}
    catch(java.io.IOException e){throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"No se pudo conectar con Supabase Auth");}
  }
@@ -92,5 +93,5 @@ class DniController {
    return resultName.toString();
   }catch(java.io.IOException e){throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"No se pudo consultar el DNI");}
  }
- private boolean goodPassword(String password){return password!=null && password.length()>=8 && password.length()<=72 && password.matches("(?s).*[A-ZÁÉÍÓÚÑ].*") && password.matches("(?s).*[a-záéíóúñ].*") && password.matches("(?s).*\\d.*") && password.matches("(?s).*[^\\p{L}\\p{N}\\s].*");}
+ private boolean goodPassword(String password){return password!=null && password.length()>=12 && password.length()<=72 && password.matches("(?s).*[A-ZÁÉÍÓÚÑ].*") && password.matches("(?s).*[a-záéíóúñ].*") && password.matches("(?s).*\\d.*") && password.matches("(?s).*[^\\p{L}\\p{N}\\s].*");}
 }

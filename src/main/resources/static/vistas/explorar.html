@@ -11,7 +11,7 @@
             Conectamos a quienes necesitan un trabajo con las personas que
             saben hacerlo.
           </p>
-<div class="tabs">
+<div class="tabs" id="seleccionModo">
 <button class="primary" data-mode="contratar"><i class="fa-solid fa-user-check" aria-hidden="true"></i> 
               Quiero contratar</button><button data-mode="trabajar"><i class="fa-solid fa-briefcase" aria-hidden="true"></i> Quiero trabajar</button>
 </div>
@@ -24,7 +24,7 @@
 </div>
 <img alt="trabajadores" src="img/imagen1.png"/>
 </div>
-<div class="tabs">
+<div class="tabs" id="selectoresBusqueda">
 <button class="primary" id="verTrabajadores"><i class="fa-solid fa-users" aria-hidden="true"></i> 
           Trabajadores disponibles</button><button id="verTrabajos"><i class="fa-solid fa-briefcase" aria-hidden="true"></i> Trabajos publicados</button>
 </div>
@@ -37,6 +37,9 @@
           Distrito
           <select name="distrito"></select>
 </label>
+<label id="filtroFechaAvanzado" hidden>Desde fecha<input type="date" name="desde_fecha"></label>
+<label id="filtroPagoAvanzado" hidden>Pago mínimo (S/)<input type="number" min="0" step="0.01" name="pago_minimo" placeholder="Opcional"></label>
+<label id="filtroDistanciaAvanzado" hidden>Distancia máxima (km)<input type="number" min="1" max="100" step="1" name="distancia_maxima" placeholder="Opcional"></label>
 <button class="primary" type="submit"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> 
           Buscar
         </button>

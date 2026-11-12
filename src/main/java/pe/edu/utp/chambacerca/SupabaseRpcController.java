@@ -5,6 +5,7 @@ import java.net.http.*;
 import java.time.*;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
@@ -19,14 +20,31 @@ class SupabaseRpcController {
  "bandeja_mensajes","marcar_mensajes_leidos");
  private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(7)).build();
  private final ObjectMapper mapper;
+ private final JdbcTemplate jdbc;
  private final String supabaseUrl,apiKey;
- SupabaseRpcController(ObjectMapper mapper,@Value("${app.supabase-url}")String url,@Value("${SUPABASE_PUBLISHABLE_KEY:}")String key){this.mapper=mapper;this.supabaseUrl=url;this.apiKey=key;}
+ SupabaseRpcController(ObjectMapper mapper,JdbcTemplate jdbc,@Value("${app.supabase-url}")String url,@Value("${SUPABASE_PUBLISHABLE_KEY:}")String key){this.mapper=mapper;this.jdbc=jdbc;this.supabaseUrl=url;this.apiKey=key;}
  @PostMapping("/api/rpc/{function}")
  JsonNode rpc(@PathVariable String function, @RequestBody JsonNode body, JwtAuthenticationToken principal){
   if(!ALLOWED.contains(function))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Operación desconocida");
   if(apiKey.isBlank())throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Configura SUPABASE_PUBLISHABLE_KEY");
   if(body==null||!body.isObject()||body.size()>12||body.toString().length()>10000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Solicitud inválida");
+  String requiredRole=switch(function){
+   case "postular","responder_reserva_directa" -> "ROLE_TRABAJADOR";
+   case "aceptar_postulacion","cambiar_estado","calificar","programar_publicacion",
+    "iniciar_conversacion_directa","calificar_servicio_directo","proponer_reserva_directa" -> "ROLE_CLIENTE";
+   default -> null;
+  };
+  if(requiredRole!=null && principal.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(requiredRole)))
+   throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Operación no permitida para tu rol");
   validate(function,body);
+  if("postular".equals(function)) {
+   try {
+    UUID id=UUID.fromString(body.path("p_publicacion").asText(""));
+    UUID applicant=UUID.fromString(principal.getName());
+    Boolean own=jdbc.queryForObject("select exists(select 1 from public.publicaciones where id=? and cliente_id=?)",Boolean.class,id,applicant);
+    if(Boolean.TRUE.equals(own))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"No puedes postularte a tu propio trabajo");
+   }catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Publicación inválida");}
+  }
   try {
    HttpRequest req=HttpRequest.newBuilder(URI.create(supabaseUrl.replaceAll("/+$","")+"/rest/v1/rpc/"+function))
     .timeout(Duration.ofSeconds(13)).header("Content-Type","application/json")

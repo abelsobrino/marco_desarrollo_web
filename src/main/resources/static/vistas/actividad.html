@@ -1,10 +1,11 @@
 <section class="view" hidden="" id="panel">
 <h1>Mi actividad</h1>
 <p id="resumenTrabajos" class="muted"></p>
-<button class="primary" data-view="publicar"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Nueva publicación</button>
-<h2>Como cliente · Trabajos que publiqué</h2>
+<button class="primary" data-view="publicar" id="actividadPublicar"><i class="fa-solid fa-circle-plus" aria-hidden="true"></i> Nueva publicación</button>
+<section id="seccionAyudantes" hidden><h2>Ayudantes · Mis solicitudes</h2><div class="grid" id="misAyudantes"></div></section>
+<h2 id="tituloPublicaciones">Como cliente · Trabajos que publiqué</h2>
 <div class="grid" id="misPublicaciones"></div>
-<h2>Como trabajador · Mis propuestas</h2>
+<h2 id="tituloPostulaciones">Como trabajador · Mis propuestas</h2>
 <div class="grid" id="misPostulaciones"></div>
 <section class="agenda-semanal panel" aria-label="Agenda semanal">
 <div class="agenda-cabecera"><div><h2>Mi agenda semanal</h2><p class="muted">Reservas confirmadas y propuestas pendientes. Elige un día.</p></div><div class="agenda-navegacion"><button type="button" id="semanaAnterior" aria-label="Semana anterior"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button><strong id="tituloSemana"></strong><button type="button" id="semanaSiguiente" aria-label="Semana siguiente"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button><button type="button" id="semanaActual"><i class="fa-solid fa-calendar-day" aria-hidden="true"></i> Hoy</button></div></div>

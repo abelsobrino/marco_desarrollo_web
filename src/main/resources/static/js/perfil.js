@@ -26,7 +26,10 @@ async function loadProfile() {
     form.elements[key].value = profile[key] ?? "";
   form.elements.nombre.readOnly = true;
   form.elements.nombre.title = "El nombre verificado no se puede modificar.";
-  form.elements.ofrece_servicios.checked = profile.ofrece_servicios;
+  // El usuario decide si su perfil está visible como trabajador, aunque
+  // inicialmente se haya registrado en el modo de contratación.
+  form.elements.ofrece_servicios.checked = Boolean(profile.ofrece_servicios);
+  form.elements.ofrece_servicios.disabled = appRole==='ADMIN';
   await loadMySkills();
 }
 async function loadMySkills() {

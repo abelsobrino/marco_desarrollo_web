@@ -1,0 +1,93 @@
+<section class="view" id="admin" hidden>
+<div class="admin-heading"><div><p class="eyebrow">CHAMBACERCA · CONTROL EXCLUSIVO</p><h1>Centro de administración</h1><p>Modera la plataforma sin participar en contrataciones o postulaciones.</p></div><div class="admin-actions"><button type="button" class="secondary" id="adminDescargarReporte"><i class="fa-solid fa-chart-pie"></i> Reportes y exportaciones</button> <button type="button" class="secondary" id="adminActualizar"><i class="fa-solid fa-rotate"></i> Actualizar panel</button></div></div>
+<div class="admin-stats" id="adminEstadisticas"></div>
+<div class="admin-tabs" role="tablist" aria-label="Secciones de administración">
+<button class="active" type="button" data-admin-tab="usuarios"><i class="fa-solid fa-users"></i> Usuarios</button>
+<button type="button" data-admin-tab="oficios"><i class="fa-solid fa-screwdriver-wrench"></i> Oficios</button>
+<button type="button" data-admin-tab="solicitudes"><i class="fa-solid fa-shield-halved"></i> Moderación</button>
+<button type="button" data-admin-tab="plantillas"><i class="fa-solid fa-bell"></i> Avisos</button>
+<button type="button" data-admin-tab="reportes"><i class="fa-solid fa-chart-line"></i> Reportes</button>
+</div>
+<section id="adminUsuarios" class="admin-section"><div class="admin-section-head"><h2>Gestión de usuarios</h2><input id="adminBuscarUsuario" type="search" placeholder="Buscar por nombre o correo" aria-label="Buscar usuarios"></div><p class="muted">Desactiva cuentas, desbloquea intentos y envía avisos predeterminados. El administrador tiene acceso exclusivo; las cuentas normales pueden contratar y trabajar con una sola identidad.</p><div id="adminListaUsuarios" class="admin-list"></div></section>
+<section id="adminOficios" class="admin-section" hidden><div class="admin-section-head"><h2>Catálogo de oficios</h2><button class="primary" type="button" id="adminCrearOficio"><i class="fa-solid fa-plus"></i> Añadir oficio</button></div><p class="muted">Agrega nuevas especialidades o desactiva las que no deban mostrarse. No se eliminan oficios con referencias históricas.</p><div id="adminListaOficios" class="admin-list"></div></section>
+<section id="adminSolicitudes" class="admin-section" hidden><h2>Moderación de solicitudes</h2><p class="muted">Retira publicaciones abiertas que incumplan las reglas y envía automáticamente el motivo al cliente.</p><div id="adminListaSolicitudes" class="admin-list"></div></section>
+<section id="adminPlantillas" class="admin-section" hidden><div class="admin-section-head"><h2>Plantillas de notificación</h2><button class="primary" type="button" id="adminCrearPlantilla"><i class="fa-solid fa-plus"></i> Nueva plantilla</button></div><p class="muted">Personaliza mensajes reutilizables. Después podrás enviarlos con un clic desde la lista de usuarios.</p><div id="adminListaPlantillas" class="admin-list"></div></section>
+
+<section id="adminReportes" class="admin-section admin-reportes" hidden>
+  <div class="admin-report-heading">
+    <div><p class="eyebrow">ANÁLISIS · DATOS REALES</p><h2>Centro de informes y exportaciones</h2>
+      <p class="muted">Personaliza los informes, analiza la actividad y descarga un PDF completo, paginado y listo para imprimir.</p></div>
+    <span class="admin-report-label"><i class="fa-solid fa-shield-halved"></i> Exclusivo ADMIN</span>
+  </div>
+  <form id="adminReportForm" class="admin-report-form">
+    <div class="admin-report-editor">
+      <div class="admin-report-panel">
+        <div class="admin-report-top"><h3><i class="fa-solid fa-sliders"></i> Diseña tu informe</h3><span>01 / Personalización</span></div>
+        <div class="admin-report-fields">
+          <label class="admin-report-wide">Plantilla rápida
+            <select id="adminReportPreset">
+              <option value="general">Resumen general</option>
+              <option value="personas">Usuarios y correos</option>
+              <option value="operacion">Trabajos, propuestas y ayudantes</option>
+              <option value="oficios">Oficios y demanda</option>
+              <option value="comunicacion">Comunicaciones y avisos</option>
+              <option value="todo">Informe integral (todas las tablas)</option>
+              <option value="personalizado">Personalizado</option>
+            </select>
+          </label>
+          <label class="admin-report-wide">Título del documento
+            <input id="adminReportTitulo" type="text" maxlength="120" placeholder="Reporte - General de ChambaCerca" value="Reporte - General de ChambaCerca">
+          </label>
+          <label class="admin-report-wide">Descripción o nota del administrador (opcional)
+            <textarea id="adminReportDescripcion" maxlength="220" rows="2" placeholder="Ej. Reporte mensual para revisión del desempeño de la plataforma"></textarea>
+          </label>
+          <label>Desde (fecha de registro)<input id="adminReportDesde" type="date"></label>
+          <label>Hasta (fecha de registro)<input id="adminReportHasta" type="date"></label>
+          <label>Estado de los trabajos
+            <select id="adminReportEstado"><option value="">Todos los estados</option><option value="abierta">Abierta</option><option value="asignada">Asignada</option><option value="finalizada">Finalizada</option><option value="cancelada">Cancelada</option></select>
+          </label>
+          <label>Modo elegido al registrarse
+            <select id="adminReportRol"><option value="">Todos los usuarios normales</option><option value="CLIENTE">Comenzó contratando</option><option value="TRABAJADOR">Comenzó trabajando</option></select>
+          </label>
+          <label>Oficio
+            <select id="adminReportOficio"><option value="">Todos los oficios</option></select>
+          </label>
+          <label>Buscar por nombre, correo o título
+            <input id="adminReportBuscar" type="search" maxlength="90" placeholder="Buscar registros...">
+          </label>
+        </div>
+        <label class="admin-report-toggle"><input type="checkbox" id="adminReportResumen" checked> Incluir portada, estadísticas y gráficos en el PDF</label>
+      </div>
+      <div class="admin-report-panel">
+        <div class="admin-report-top"><h3><i class="fa-solid fa-table-list"></i> Secciones y columnas</h3><span>02 / Contenido</span></div>
+        <p class="muted">Elige las tablas del informe. Puedes modificar exactamente qué columnas deseas incluir en el PDF y el CSV.</p>
+        <div id="adminReportSecciones" class="admin-report-sections"></div>
+        <details id="adminReportColumnasDetails" class="admin-report-column-details"><summary>Personalizar columnas de cada tabla <i class="fa-solid fa-chevron-down"></i></summary>
+          <div id="adminReportColumnas" class="admin-report-columns"></div>
+        </details>
+        <div class="admin-report-note"><i class="fa-solid fa-lock"></i> Privacidad: solo se exportan datos de CLIENTES y TRABAJADORES. Las cuentas ADMIN (incluidos sus correos) quedan excluidas de la vista previa, el PDF y el CSV. No se exportan contraseñas ni tokens.</div>
+      </div>
+    </div>
+    <div class="admin-report-toolbar">
+      <div><strong>Genera tu informe</strong><p class="muted">Vista previa: hasta 12 filas. PDF con columnas distribuidas en páginas para evitar recortes; CSV con el detalle filtrado (máx. 10 000 filas por sección).</p></div>
+      <div class="admin-report-buttons">
+        <button type="submit" class="secondary" id="adminReportVista"><i class="fa-solid fa-magnifying-glass-chart"></i> Analizar y previsualizar</button>
+        <button type="button" class="primary" id="adminReportPdf"><i class="fa-solid fa-file-pdf"></i> Descargar PDF</button>
+        <button type="button" class="secondary" id="adminReportCsv"><i class="fa-solid fa-file-csv"></i> Descargar CSV</button>
+        <button type="button" class="secondary" id="adminReportImprimir"><i class="fa-solid fa-print"></i> Abrir e imprimir</button>
+      </div>
+    </div>
+  </form>
+  <div class="admin-report-results" id="adminReportResultados" hidden>
+    <div class="admin-report-results-head"><div><p class="eyebrow">VISTA PREVIA · EN TIEMPO REAL</p><h3 id="adminReportNombre">Informe administrativo</h3><p class="muted" id="adminReportFecha"></p></div><button type="button" class="secondary" id="adminReportActualizar"><i class="fa-solid fa-arrows-rotate"></i> Actualizar</button></div>
+    <div id="adminReportKpis" class="admin-report-kpis"></div>
+    <div class="admin-report-chart-grid">
+      <div class="admin-report-chart"><h4>Estado de los trabajos</h4><p class="muted">Solicitudes de clientes según estado actual.</p><div id="adminReportGraficoEstados"></div></div>
+      <div class="admin-report-chart"><h4>Oficios más solicitados</h4><p class="muted">Cantidad de publicaciones por oficio.</p><div id="adminReportGraficoOficios"></div></div>
+    </div>
+    <div id="adminReportTablas" class="admin-report-tables"></div>
+    <div id="adminReportAvisos" class="admin-report-warnings" aria-live="polite"></div>
+  </div>
+  <div id="adminReportVacio" class="admin-report-empty"><i class="fa-solid fa-chart-column"></i><h3>Tu informe está preparado para configurarse</h3><p>Selecciona una plantilla o combina tus propias tablas y pulsa «Analizar y previsualizar».</p></div>
+</section>
+</section>

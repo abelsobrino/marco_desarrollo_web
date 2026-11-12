@@ -61,5 +61,6 @@ class Distrito {
 class Oficio {
  @Id Integer id;
  String nombre;
+ boolean activo;
  protected Oficio(){}
 }

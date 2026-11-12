@@ -14,6 +14,10 @@ const vistas = [
   "bandeja",
   "chat",
   "notificaciones",
+  "verificacion",
+  "codigo-recuperacion",
+  "admin-otp",
+  "admin",
 ];
 
 const scriptsAplicacion = [
@@ -28,6 +32,8 @@ const scriptsAplicacion = [
   "js/ubicacion-modo.js",
   "js/extra.js",
   "js/perfil-publico.js",
+  "js/admin.js",
+  "js/admin-reportes.js",
   "js/app.js",
 ];
 

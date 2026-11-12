@@ -11,12 +11,16 @@ async function view(id) {
       "eleccion",
       "bandeja",
       "notificaciones",
+      "admin",
     ].includes(id) &&
     !user
   ) {
     notice("Inicia sesión o regístrate para continuar.");
     id = "acceso";
   }
+  if(user && appRole==='ADMIN' && !['admin','recuperacion','adminOtp'].includes(id))id='admin';
+  if(user && appRole!=='ADMIN' && id==='admin')throw new Error('Panel exclusivo para administradores.');
+  if(id==='publicar' && user && !['CLIENTE','TRABAJADOR'].includes(appRole))throw new Error('No puedes publicar.');
   if (id === "bandeja" && activeView !== "bandeja") inboxPeer = null;
   activeView = id;
   clearInterval(chatTimer);
@@ -25,6 +29,8 @@ async function view(id) {
     .querySelectorAll(".view")
     .forEach((el) => (el.hidden = el.id !== id));
   if (id === "perfil") await loadProfile();
+  if (id === "admin") await loadAdmin();
+  if (id === "publicar") updatePublishLabels();
   if (id === "notificaciones") await refreshNotifications();
   if (id === "panel") { await loadPanel(); await loadAgenda(); }
   if (id === "bandeja") await refreshInbox();
@@ -60,7 +66,14 @@ document
   );
 function syncUser() {
   document.body.classList.toggle("signed-in", !!user);
+  document.body.classList.toggle("admin-session",!!user && appRole==="ADMIN");
+  // Primero sincronizar los elementos privados, y DESPUÉS ocultar los controles
+  // exclusivos de cuentas normales. El orden inverso mostraría 'Cambiar de modo' a ADMIN.
   document.querySelectorAll(".private").forEach((el) => (el.hidden = !user));
+  if($("#cambiarModo"))$("#cambiarModo").hidden=!user || !['CLIENTE','TRABAJADOR'].includes(appRole);
+  if($("#navegacionMovil"))$("#navegacionMovil").hidden=!user||!['CLIENTE','TRABAJADOR'].includes(appRole);
+  if($('#seleccionModo'))$('#seleccionModo').hidden=!!user;
+  if($('#selectoresBusqueda'))$('#selectoresBusqueda').hidden=!!user;
   $("#salir").hidden = !user;
   $("#entrar").hidden = !!user;
   if (!user) {
@@ -84,12 +97,23 @@ function syncUser() {
     $("#mensajes").replaceChildren();
     $("#misPublicaciones").replaceChildren();
     $("#misPostulaciones").replaceChildren();
-    if (user) {
-      setTimeout(() => refreshInbox().catch(() => {}), 0);
-      startNotifications();
-      inboxTimer = setInterval(() => {
-        if (!document.hidden) refreshInbox().catch(() => {});
-      }, 5000);
-    }
+    if (user) startNotifications();
+  }
+  // El administrador solo usa notificaciones: nunca consultar chats de servicio.
+  // Al iniciar sesión appRole puede ser null; activar el buzón únicamente
+  // cuando loadAppRole() confirme que se trata de una cuenta normal.
+  const userCanUseInbox = !!user && ['CLIENTE', 'TRABAJADOR'].includes(appRole);
+  if (!userCanUseInbox) {
+    clearInterval(inboxTimer);
+    inboxTimer = null;
+  } else if (!inboxTimer) {
+    setTimeout(() => {
+      if (user && ['CLIENTE', 'TRABAJADOR'].includes(appRole))
+        refreshInbox().catch(() => {});
+    }, 0);
+    inboxTimer = setInterval(() => {
+      if (!document.hidden && user && ['CLIENTE', 'TRABAJADOR'].includes(appRole))
+        refreshInbox().catch(() => {});
+    }, 5000);
   }
 }

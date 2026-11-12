@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.*;
 class ChambaController {
  private final ChambaService service;private final Identity identity;
  ChambaController(ChambaService s,Identity i){service=s;identity=i;}
- @PutMapping("/perfiles/me") Map<String,Object> updateProfile(JwtAuthenticationToken token,@Valid @RequestBody PerfilRequest data){return service.updateProfile(identity.current(token),data);}
+ @PutMapping("/perfiles/me") Map<String,Object> updateProfile(JwtAuthenticationToken token,@Valid @RequestBody PerfilRequest data){if(data.ofrece_servicios() && token.getAuthorities().stream().noneMatch(a->a.getAuthority().equals("ROLE_TRABAJADOR")))
+  throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN,"Solo cuentas de usuario pueden ofrecer servicios");
+  return service.updateProfile(identity.current(token),data);}
  @PostMapping("/publicaciones") @ResponseStatus(HttpStatus.CREATED) Map<String,Object> publish(JwtAuthenticationToken token,@Valid @RequestBody PublicacionRequest data){return service.publish(identity.current(token),data);}
  @GetMapping("/publicaciones/abiertas") List<Map<String,Object>> jobs(){return service.openJobs();}
  @GetMapping("/agenda") Map<String,Object> agenda(JwtAuthenticationToken token,@RequestParam LocalDate desde,@RequestParam LocalDate hasta){return service.agenda(identity.current(token),desde,hasta);}

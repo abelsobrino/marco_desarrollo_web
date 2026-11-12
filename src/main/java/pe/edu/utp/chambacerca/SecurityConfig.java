@@ -18,6 +18,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -34,25 +41,66 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 
 @Configuration @EnableWebSecurity
 public class SecurityConfig {
+ // Supabase Auth es el proveedor de contraseñas; BCrypt es su algoritmo de hash.
+ // El PasswordEncoder queda disponible para credenciales locales futuras, sin duplicar hashes.
+ @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
  @Bean @Order(1)
  SecurityFilterChain publicFilterChain(HttpSecurity http) throws Exception {
-  return http.securityMatcher("/api/health", "/api/registro-dni", "/actuator/health", "/", "/index.html", "/css/**", "/js/**", "/vistas/**", "/img/**", "/favicon.ico", "/api/catalogos/**", "/api/publicaciones/abiertas", "/api/resenas/*", "/api/perfiles/*/publico")
-   .csrf(c->c.disable())
-   .cors(Customizer.withDefaults())
-   .authorizeHttpRequests(r->r.anyRequest().permitAll())
-   .build();
+  return http.securityMatcher("/api/auth/login","/api/auth/admin/verify","/api/auth/desbloquear","/api/health", "/api/registro-dni", "/actuator/health", "/", "/index.html", "/css/**", "/js/**", "/vistas/**", "/img/**", "/favicon.ico", "/api/catalogos/**", "/api/publicaciones/abiertas", "/api/resenas/*", "/api/perfiles/*/publico")
+   .csrf(c->c.disable()).cors(Customizer.withDefaults())
+   .authorizeHttpRequests(r->r.anyRequest().permitAll()).build();
  }
  @Bean @Order(2)
- SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
-  return http.csrf(c->c.disable())
-   .cors(Customizer.withDefaults())
+ SecurityFilterChain filterChain(HttpSecurity http, JwtAuthenticationConverter rolesConverter) throws Exception {
+  return http.csrf(c->c.disable()).cors(Customizer.withDefaults())
    .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-   .authorizeHttpRequests(r->r.requestMatchers(HttpMethod.OPTIONS,"/**").permitAll()
-    .requestMatchers("/api/health","/api/registro-dni","/actuator/health","/","/index.html","/css/**","/js/**","/vistas/**","/img/**","/favicon.ico").permitAll()
-    .requestMatchers(HttpMethod.GET,"/api/catalogos/**","/api/publicaciones/abiertas","/api/perfiles/*/publico","/api/resenas/*").permitAll()
-    .anyRequest().authenticated())
-   .oauth2ResourceServer(o->o.jwt(Customizer.withDefaults()))
+   .authorizeHttpRequests(r->r
+    .requestMatchers(HttpMethod.OPTIONS,"/**").permitAll()
+    .requestMatchers("/admin/**","/api/admin/**").hasRole("ADMIN")
+    .requestMatchers("/cliente/**","/contratador/**","/api/cliente/**").hasRole("CLIENTE")
+    .requestMatchers("/trabajador/**","/api/trabajador/**").hasRole("TRABAJADOR")
+    .requestMatchers(HttpMethod.POST,"/api/publicaciones").hasRole("CLIENTE")
+    .requestMatchers("/api/agenda/externos/**").hasRole("TRABAJADOR")
+    .requestMatchers("/api/agenda/externos").hasRole("TRABAJADOR")
+    .requestMatchers(HttpMethod.PUT,"/api/perfiles/me").hasAnyRole("CLIENTE","TRABAJADOR")
+    .requestMatchers("/api/cuenta/rol","/api/notificaciones/**","/api/notificaciones","/api/perfiles/me").hasAnyRole("CLIENTE","TRABAJADOR","ADMIN")
+    .requestMatchers("/api/rpc/**","/api/agenda/**","/api/agenda","/api/chats/**","/api/directas/**","/api/directas").hasAnyRole("CLIENTE","TRABAJADOR")
+    .anyRequest().denyAll())
+   .oauth2ResourceServer(o->o.jwt(j->j.jwtAuthenticationConverter(rolesConverter)))
    .build();
+ }
+ @Bean JwtAuthenticationConverter rolesConverter(JdbcTemplate jdbc) {
+  JwtAuthenticationConverter c=new JwtAuthenticationConverter();
+  c.setJwtGrantedAuthoritiesConverter(jwt->{
+   UUID userId;
+   try { userId=UUID.fromString(jwt.getSubject()); }
+   catch(Exception e){throw new BadCredentialsException("Sesión inválida");}
+   var matches=jdbc.query("select rol,activo,bloqueado_login from public.app_user_roles where usuario_id=?",
+    (rs,n)->new Object[]{rs.getString(1),rs.getBoolean(2),rs.getBoolean(3)},userId);
+   if(matches.size()!=1 || !(Boolean)matches.get(0)[1] || (Boolean)matches.get(0)[2])
+    throw new BadCredentialsException("Cuenta sin permiso o bloqueada");
+   String role=(String)matches.get(0)[0];
+   if(!java.util.Set.of("ADMIN","CLIENTE","TRABAJADOR").contains(role))
+    throw new BadCredentialsException("Rol no válido");
+   if ("ADMIN".equals(role)) {
+    String sessionId=jwt.getClaimAsString("session_id");
+    UUID uuid;
+    try { uuid=UUID.fromString(sessionId); }
+    catch(Exception ex){throw new BadCredentialsException("Segundo factor requerido");}
+    Boolean verified=jdbc.queryForObject("""
+      SELECT EXISTS(SELECT 1 FROM public.admin_verified_sessions a
+      JOIN auth.sessions s ON s.id=a.session_id
+      WHERE a.session_id=? AND a.usuario_id=? AND s.user_id=?)
+      """,Boolean.class,uuid,userId,userId);
+    if(!Boolean.TRUE.equals(verified))throw new BadCredentialsException("Segundo factor requerido");
+   }
+   // Rol ADMIN estricto y exclusivo. Las cuentas de usuarios comunes obtienen
+   // las dos capacidades; el modo visible se selecciona desde el frontend.
+   if("ADMIN".equals(role)) return java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN"));
+   return java.util.List.of(new SimpleGrantedAuthority("ROLE_CLIENTE"),
+                            new SimpleGrantedAuthority("ROLE_TRABAJADOR"));
+  });
+  return c;
  }
  @Bean JwtDecoder jwtDecoder(@Value("${app.supabase-url}") String base,@Value("${app.jwt-secret}") String secret) {
   String issuer=base.replaceAll("/+$","")+"/auth/v1";
@@ -101,7 +149,7 @@ public class SecurityConfig {
    Instant issued=parsed.getIssueTime()==null?Instant.now():parsed.getIssueTime().toInstant();
    return new Jwt(token,issued,parsed.getExpirationTime().toInstant(),
     Map.of("alg",SignedJWT.parse(token).getHeader().getAlgorithm().getName()),
-    Map.of("sub",id,"iss",issuer,"aud",parsed.getAudience(),"role","authenticated"));
+    Map.of("sub",id,"iss",issuer,"aud",parsed.getAudience(),"role","authenticated","session_id",parsed.getStringClaim("session_id") == null ? "" : parsed.getStringClaim("session_id")));
   } catch(JwtException ex) { throw ex; }
     catch(Exception ex) { throw new JwtException("No se pudo verificar la sesión con Supabase",ex); }
   }

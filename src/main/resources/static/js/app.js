@@ -23,7 +23,7 @@ async function start() {
     if (event === "SIGNED_OUT") {
       clearInterval(chatTimer);
       conversation = null;
-      if (!["explorar", "acceso", "registroVista"].includes(activeView))
+      if (!["explorar", "acceso", "registroVista", "adminOtp"].includes(activeView) && !pendingAdminChallenge)
         setTimeout(() => run(() => view("acceso")), 0);
     }
   });
@@ -69,18 +69,30 @@ async function start() {
       ),
     );
   if (user && activeView !== "recuperacion") {
-    await verifySpringSession();
-    await loadSessionProfile();
-
-    const savedMode = getSavedMode();
-
-    if (savedMode) {
-      await chooseMode(savedMode);
-    } else {
-      await view("eleccion");
+    try {
+      await verifySpringSession();
+      syncUser();
+      if(appRole==='ADMIN')await view('admin');
+      else {
+        await loadSessionProfile();
+        await chooseMode(initialMode());
+      }
+    } catch (error) {
+      // Una sesión administrativa anterior sin OTP verificado NO se reutiliza.
+      await db.auth.signOut();
+      user=null;appRole=null;syncUser();
+      await view('acceso');
+      notice('Por seguridad, vuelve a iniciar sesión para verificar tu correo.',true);
     }
   } else {
     await search(false);
+    if (!user && pendingAdminChallenge) {
+      $('#adminOtpEmail').textContent=pendingAdminChallenge.email;
+      await view('adminOtp');
+    } else if(!user && pendingVerificationEmail){
+      $('#correoVerificacion').textContent=pendingVerificationEmail;
+      await view('verificacion');
+    }
   }
 }
 run(start);

@@ -74,6 +74,38 @@ let db,
   searchGeneration = 0;
 
 let userSkills = [];
+let appRole = null;
+let pendingVerificationEmail = sessionStorage.getItem('chamba_pending_email') || '';
+let pendingRecoveryEmail = sessionStorage.getItem('chamba_recovery_email') || '';
+let pendingAdminChallenge = (() => {
+  try {
+    const pending=JSON.parse(sessionStorage.getItem('chamba_admin_challenge') || 'null');
+    return pending && /^[0-9a-f-]{36}$/i.test(pending.id) && Date.now() < pending.expiresAt ? pending : null;
+  } catch (_) { return null; }
+})();
+function clearAdminChallenge() {
+  pendingAdminChallenge=null;
+  sessionStorage.removeItem('chamba_admin_challenge');
+}
+async function loadAppRole(){
+ if(!user){appRole=null;return null;}
+ const data=await apiRequest('/api/cuenta/rol');
+ if(!['ADMIN','CLIENTE','TRABAJADOR'].includes(data.rol))throw new Error('La cuenta no tiene un rol válido.');
+ appRole=data.rol;
+ document.body.classList.toggle('admin-session',appRole==='ADMIN');
+ return appRole;
+}
+function requireRole(expected){
+ requireUser();
+ if(appRole==='ADMIN') {
+   if(expected!=='ADMIN')throw new Error('La cuenta ADMIN no puede utilizar servicios.');
+   return;
+ }
+ if(expected==='ADMIN' || !['CLIENTE','TRABAJADOR'].includes(appRole))
+   throw new Error('No tienes permiso para esta acción.');
+ // CLIENTE/TRABAJADOR es la preferencia inicial del registro, no una limitación
+ // entre los modos normales. El servidor sigue comprobando los permisos reales.
+}
 
 function modeStorageKey() {
   return user ? `chambacerca_modo_${user.id}` : null;
@@ -82,6 +114,11 @@ function modeStorageKey() {
 function getSavedMode() {
   const key = modeStorageKey();
   return key ? localStorage.getItem(key) : null;
+}
+function initialMode() {
+  const saved=getSavedMode();
+  return saved==='contratar'||saved==='trabajar' ? saved
+    : appRole==='TRABAJADOR' ? 'trabajar' : 'contratar';
 }
 
 function saveMode(value) {
@@ -117,7 +154,7 @@ function errorText(e) {
   if (e.code === "23505")
     return "Ya existe este registro: no puedes postular o calificar dos veces el mismo trabajo.";
   if (e.message === "Invalid login credentials")
-    return "Correo o contraseña incorrectos.";
+    return "Usuario o contraseña incorrectos";
   if (e.message === "Email not confirmed")
     return "Confirma tu correo antes de ingresar.";
   return e.message || "No se pudo completar la operación.";

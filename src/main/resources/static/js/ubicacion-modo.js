@@ -67,7 +67,17 @@ async function chooseMode(choice) {
     return;
   }
 
+  if(appRole==='ADMIN'){await view('admin');return;}
+  // Una cuenta normal puede contratar y trabajar. El modo es una preferencia
+  // de interfaz, no un rol de seguridad ni una autorización para ADMIN.
+  if(!['contratar','trabajar'].includes(choice))throw new Error('Modo no válido.');
+  if(!['CLIENTE','TRABAJADOR'].includes(appRole))throw new Error('Cuenta sin permisos de usuario.');
   const hiring = choice === "contratar";
+  $('#seleccionModo').hidden=true;
+  $('#selectoresBusqueda').hidden=true;
+  for(const id of ['filtroFechaAvanzado','filtroPagoAvanzado','filtroDistanciaAvanzado'])$('#'+id).hidden=hiring;
+  $('#publicarAccion').hidden=false;
+  $('#publicarAccion').innerHTML=hiring?'<i class="fa-solid fa-circle-plus"></i> Publicar un trabajo':'<i class="fa-solid fa-people-group"></i> Buscar ayudante';
 
   mode = hiring ? "trabajadores" : "trabajos";
 
@@ -87,7 +97,7 @@ async function chooseMode(choice) {
 
   $("#accionesModo").hidden = false;
 
-  $("#publicarAccion").hidden = !hiring;
+  $("#publicarAccion").hidden = false;
   $("#perfilAccion").hidden = hiring;
 
   $("#verTrabajadores").classList.toggle("primary", hiring);

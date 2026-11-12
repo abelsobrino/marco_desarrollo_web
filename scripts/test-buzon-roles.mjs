@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=(name)=>readFileSync(new URL('../src/main/resources/static/js/'+name,import.meta.url),'utf8');
+const nav=read('navegacion.js');
+const msgs=read('mensajes.js');
+const sec=readFileSync(new URL('../src/main/java/pe/edu/utp/chambacerca/SecurityConfig.java',import.meta.url),'utf8');
+assert.match(nav,/const userCanUseInbox = !!user && \['CLIENTE', 'TRABAJADOR'\]\.includes\(appRole\)/);
+assert.match(nav,/else if \(!inboxTimer\)/);
+assert.match(msgs,/\!\['CLIENTE', 'TRABAJADOR'\]\.includes\(appRole\)\) return/);
+assert.doesNotMatch(msgs,/useSupabaseFallback\(/);
+assert.doesNotMatch(read('trabajos.js'),/useSupabaseFallback\(/);
+assert.match(sec,/\.requestMatchers\("\/api\/rpc\/\*\*".*\.hasAnyRole\("CLIENTE","TRABAJADOR"\)/s);
+console.log('OK: buzón restringido a cuentas normales y sin fallback ante 403; ADMIN excluido.');

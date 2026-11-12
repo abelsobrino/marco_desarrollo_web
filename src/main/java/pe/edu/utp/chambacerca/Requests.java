@@ -2,6 +2,7 @@ package pe.edu.utp.chambacerca;
 import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 import java.time.*;
+import java.util.List;
 
 record PerfilRequest(
  @NotNull Integer distrito_id,
@@ -16,7 +17,9 @@ record PublicacionRequest(
  @NotNull Integer distrito_id,
  @NotNull @FutureOrPresent LocalDate fecha,
  @NotNull @DecimalMin("0.01") BigDecimal pago,
- @NotNull @Pattern(regexp="Por trabajo|Por día|Por hora") String modalidad_pago
+ @NotNull @Pattern(regexp="Por trabajo|Por día|Por hora") String modalidad_pago,
+ boolean precio_negociable,
+ @Size(max=3) List<@Size(max=250) String> imagen_paths
 ){}
 record ExternoRequest(
  @NotBlank @Size(min=5,max=120) String titulo,

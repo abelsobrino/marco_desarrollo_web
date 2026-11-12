@@ -115,7 +115,8 @@ onSubmit("#mensajeForm", async (f, form) => {
   $("#mensajes").scrollTop = $("#mensajes").scrollHeight;
 });
 async function refreshInbox() {
-  if (!user || !db || inboxPending) return;
+  // El buzón solo corresponde a cuentas normales, en cualquiera de los dos modos.
+  if (!user || !db || inboxPending || !['CLIENTE', 'TRABAJADOR'].includes(appRole)) return;
   inboxPending = true;
   const owner = user.id;
   try {
@@ -125,8 +126,9 @@ async function refreshInbox() {
     ]);
     if (owner !== user?.id) return;
     const jobs = jobsResult.status === "fulfilled" ? jobsResult.value : null;
-    if (jobs?.error && apiEnabled() && (jobs.error.status === 401 || jobs.error.status === 403)) useSupabaseFallback();
-    const resolvedJobs = jobs?.error && !apiEnabled() ? await db.rpc('bandeja_mensajes') : jobs;
+    // Un 401/403 desde Spring Security no autoriza a saltar a Supabase.
+    // Mostrar el error y conservar la verificación del servidor.
+    const resolvedJobs = jobs;
     inboxRows = resolvedJobs && !resolvedJobs.error ? resolvedJobs.data || [] : [];
     if (directResult.status === "rejected") directInboxRows = [];
     const directCount = await db.from("mensajes_directos")
@@ -143,7 +145,9 @@ async function refreshInbox() {
     $("#btnMensajes").setAttribute("aria-label", count ? `Mensajes, ${count} sin leer` : "Mensajes");
     $("#btnMensajes").title = count ? `${count} mensajes sin leer` : "Mensajes";
     $("#estadoBandeja").textContent = resolvedJobs?.error && !directInboxRows.length
-      ? "Los chats de postulaciones aún no están disponibles. Comprueba la configuración de Supabase."
+      ? (resolvedJobs.error.status === 403
+        ? "Tu sesión no tiene permiso para consultar los mensajes. Comprueba el rol y la versión del backend."
+        : "No se pudieron cargar los chats. Revisa el estado del servidor.")
       : "";
     if (activeView === "bandeja") renderInbox();
   } catch (e) {

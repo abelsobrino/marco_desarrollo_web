@@ -1,20 +1,53 @@
 "use strict";
+function updatePublishLabels(){
+ const helper=mode==='trabajos';
+ $('#tituloPublicar').textContent=helper?'Busca un ayudante para tu trabajo':'Publica el trabajo que necesitas';
+ $('#descripcionPublicar').textContent=helper?'Eres trabajador: solicita apoyo para una tarea concreta. Tu publicación se identificará como «Ayudante requerido» y otros trabajadores podrán proponerse.':'Eres cliente: indica el oficio, la fecha y el pago para recibir propuestas de trabajadores.';
+ $('#precioNegociableLabel').hidden=helper;
+ $('#imagenesReferenciaLabel').hidden=helper;
+ $('#botonPublicar').innerHTML=helper?'<i class="fa-solid fa-people-group"></i> Publicar búsqueda de ayudante':'<i class="fa-solid fa-circle-plus"></i> Publicar trabajo';
+ $('#publicacionForm [name=titulo]').placeholder=helper?'Busco ayudante para instalación eléctrica':'Necesito reparar una fuga en la cocina';
+}
 onSubmit("#publicacionForm", async (f, form) => {
   requireUser();
+  if(!['CLIENTE','TRABAJADOR'].includes(appRole))throw new Error('El administrador no puede publicar.');
   const nuevaPublicacion = {
-    titulo: f.get("titulo").trim(),
-    descripcion: f.get("descripcion").trim(),
+    titulo: String(f.get("titulo")).trim(),
+    descripcion: String(f.get("descripcion")).trim(),
     oficio_id: Number(f.get("oficio_id")),
     distrito_id: Number(f.get("distrito_id")),
     fecha: f.get("fecha"),
     pago: Number(f.get("pago")),
     modalidad_pago: f.get("modalidad_pago"),
+    precio_negociable: f.has('precio_negociable'),
+    imagen_paths: []
   };
-  if (apiEnabled()) await apiRequest("/api/publicaciones", { method: "POST", body: nuevaPublicacion });
-  else await checked(db.from("publicaciones").insert({ ...nuevaPublicacion, cliente_id: user.id }));
+  if(mode==='trabajos'){
+    await apiRequest('/api/trabajador/ayudantes',{method:'POST',body:nuevaPublicacion});
+    notice('Búsqueda de ayudante publicada.');
+  }else{
+    const files=Array.from($('#imagenesReferencia').files || []);
+    if(files.length>3)throw new Error('Puedes añadir hasta tres imágenes.');
+    const uploaded=[];
+    try{
+      for(const file of files){
+        if(file.size>5*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(file.type))
+          throw new Error('Cada imagen debe ser JPG, PNG o WebP y pesar como máximo 5 MB.');
+        const extension=file.type==='image/jpeg'?'jpg':file.type.split('/')[1];
+        const path=`${user.id}/${crypto.randomUUID()}.${extension}`;
+        await checked(db.storage.from('referencias').upload(path,file,{upsert:false,contentType:file.type}));
+        uploaded.push(path);
+      }
+      nuevaPublicacion.imagen_paths=uploaded;
+      await apiRequest('/api/publicaciones',{method:'POST',body:nuevaPublicacion});
+    }catch(error){
+      if(uploaded.length)await db.storage.from('referencias').remove(uploaded).catch(()=>{});
+      throw error;
+    }
+    notice('Trabajo publicado.');
+  }
   form.reset();
-  notice("Trabajo publicado.");
-  await view("panel");
+  await view('panel');
 });
 $("#publicacionForm [name=fecha]").min = today();
 onSubmit("#filtros", async () => {
@@ -101,7 +134,12 @@ function jobCard(p, extra = "") {
     km !== null
       ? `<p class="muted">📍 A ${km.toFixed(1)} km de ti (aprox.)</p>`
       : "";
-  return `<article><span class="tag">${esc(etiquetaEstado(p.estado))}</span><h2>${esc(p.titulo)}</h2><p>${esc(p.descripcion)}</p><p class="muted">${esc(nameOf("oficios", p.oficio_id))} · ${esc(nameOf("distritos", p.distrito_id))}<br>Fecha: ${esc(p.fecha)}</p>${distanciaTxt}<p><strong>${money(p.pago)}</strong> · ${esc(p.modalidad_pago)}</p>${extra}</article>`;
+  const images=Array.isArray(p.imagen_paths)?p.imagen_paths:[];
+  const photos=images.slice(0,3).map(path=>{
+    const url=db.storage.from('referencias').getPublicUrl(path).data.publicUrl;
+    return `<img src="${esc(url)}" alt="Imagen de referencia del trabajo" loading="lazy" class="job-reference">`;
+  }).join('');
+  return `<article><span class="tag">${esc(etiquetaEstado(p.estado))}</span><h2>${esc(p.titulo)}</h2><p>${esc(p.descripcion)}</p>${photos?`<div class="job-references">${photos}</div>`:''}<p class="muted">${esc(nameOf("oficios", p.oficio_id))} · ${esc(nameOf("distritos", p.distrito_id))}<br>Fecha: ${esc(p.fecha)}</p>${distanciaTxt}<p><strong>${money(p.pago)}</strong> · ${esc(p.modalidad_pago)}${p.precio_negociable?' · Negociable':''}</p>${extra}</article>`;
 }
 async function search(applyFilters = false) {
   const generation = ++searchGeneration;
@@ -110,6 +148,9 @@ async function search(applyFilters = false) {
 
   const district = f.get("distrito");
   const skill = f.get("oficio");
+  const since=applyFilters?String(f.get('desde_fecha')||''):'';
+  const minPay=applyFilters?Number(f.get('pago_minimo')||0):0;
+  const maxKm=applyFilters?Number(f.get('distancia_maxima')||0):0;
 
   $("#resultados").textContent = "Buscando…";
 
@@ -198,6 +239,7 @@ async function search(applyFilters = false) {
       .eq("estado", "abierta")
       .gte("fecha", today())
       .in("oficio_id", userSkills)
+      .neq("cliente_id", user.id) // Una cuenta no puede postular a su propio anuncio.
       .limit(100);
 
     if (applyFilters && district) {
@@ -211,6 +253,9 @@ async function search(applyFilters = false) {
     rows = await checked(query);
 
     rows = ordenarPorDistancia(rows);
+    if(since)rows=rows.filter(p=>p.fecha>=since);
+    if(minPay)rows=rows.filter(p=>Number(p.pago)>=minPay);
+    if(maxKm)rows=rows.filter(p=>{const km=distanciaAlDestino(p.distrito_id);return km!==null&&km<=maxKm;});
 
     if (generation !== searchGeneration) {
       return;
@@ -255,6 +300,7 @@ async function search(applyFilters = false) {
                     maxlength="1000"
                   ></textarea>
                 </label>
+                <label>Precio que propones (S/)<input name="precio" type="number" step="0.01" min="0.01" required></label>
               `,
 
               async (f) => {
@@ -266,6 +312,9 @@ async function search(applyFilters = false) {
                   }),
                 );
 
+                await apiRequest(`/api/trabajador/propuestas/${b.dataset.apply}/precio`,{
+                  method:'POST',body:{precio:Number(f.get('precio'))}
+                });
                 notice("Propuesta enviada.");
 
                 await view("panel");
@@ -275,6 +324,28 @@ async function search(applyFilters = false) {
       });
   }
 
+  if(mode==='trabajos' && user && appRole!=='ADMIN'){
+    try {
+      const opportunities=await apiRequest('/api/trabajador/ayudantes');
+      const skillFilter=applyFilters&&skill?Number(skill):null;
+      const helpers=ordenarPorDistancia(opportunities.filter(a=>a.estado==='abierta' && a.trabajador_id!==user.id
+        && (!since || a.fecha>=since) && (!minPay || Number(a.pago)>=minPay)
+        && (!skillFilter || Number(a.oficio_id)===skillFilter)
+        && (!district || !applyFilters || Number(a.distrito_id)===Number(district)))).filter(a=>{
+          const km=distanciaAlDestino(a.distrito_id);return !maxKm||(km!==null&&km<=maxKm);
+        });
+      if(helpers.length){
+        $('#resultados').insertAdjacentHTML('beforeend',helpers.map(p=>jobCard(p,
+          `<span class="tag">Ayudante requerido · Por ${esc(p.solicitante)}</span><button class="primary" data-helper-apply="${esc(p.id)}">Ofrecerme como ayudante</button>`)).join(''));
+        rows=rows.concat(helpers);
+        document.querySelectorAll('[data-helper-apply]').forEach(b=>b.onclick=()=>openForm('Propuesta para ser ayudante',
+          '<label>Presenta tu apoyo<textarea name="mensaje" minlength="5" maxlength="1000" required placeholder="Indica tu experiencia y disponibilidad"></textarea></label>',async f=>{
+            await apiRequest(`/api/trabajador/ayudantes/${b.dataset.helperApply}/postulaciones`,{method:'POST',body:{mensaje:String(f.get('mensaje')).trim()}});
+            notice('Propuesta enviada al trabajador.');
+          }));
+      }
+    }catch(error){console.warn('No se pudieron cargar las búsquedas de ayudantes:',error);}
+  }
   if (!rows.length) {
     $("#resultados").innerHTML = `
       <article>
@@ -292,44 +363,48 @@ async function search(applyFilters = false) {
 }
 async function loadPanel() {
   requireUser();
-  const [jobs, applications] = await Promise.all([
-    checked(
-      db
-        .from("publicaciones")
-        .select("*")
-        .eq("cliente_id", user.id)
-        .order("creado_en", { ascending: false }),
-    ),
-    checked(
-      db
-        .from("postulaciones")
-        .select("*,publicaciones(*)")
-        .eq("trabajador_id", user.id)
-        .order("creado_en", { ascending: false }),
-    ),
-  ]);
-  const completedWork = applications.filter(a => a.publicaciones?.estado === "finalizada" && a.publicaciones?.trabajador_id === user.id).length;
-  const summary = document.querySelector("#resumenTrabajos");
-  if (summary) summary.textContent = `${completedWork} trabajo${completedWork === 1 ? "" : "s"} finalizado${completedWork === 1 ? "" : "s"} mediante publicaciones`;
-  $("#misPublicaciones").innerHTML =
-    jobs
-      .map((p) =>
-        jobCard(
-          p,
-          `<button data-detail="${p.id}">Ver postulantes y gestionar</button>`,
-        ),
-      )
-      .join("") || "<p>Aún no publicaste trabajos.</p>";
-  $("#misPostulaciones").innerHTML =
-    applications
-      .map((a) =>
-        jobCard(
-          a.publicaciones,
-          `<p>${esc(a.mensaje)}</p><p>${a.publicaciones.trabajador_id === user.id ? "Fuiste seleccionado" : a.publicaciones.estado === "abierta" ? "Pendiente de selección" : "Proceso cerrado"}</p><button data-chat="${a.id}">Abrir chat</button>`,
-        ),
-      )
-      .join("") || "<p>Aún no postulaste a trabajos.</p>";
-  bindDetails($("#panel"));
+  const helper=mode==='trabajos';
+  $('#actividadPublicar').innerHTML=helper?'<i class="fa-solid fa-people-group"></i> Buscar ayudante':'<i class="fa-solid fa-circle-plus"></i> Nueva publicación';
+  $('#seccionAyudantes').hidden=!helper;
+  $('#tituloPublicaciones').hidden=helper;
+  $('#misPublicaciones').hidden=helper;
+  $('#tituloPostulaciones').hidden=!helper;
+  $('#misPostulaciones').hidden=!helper;
+  if(helper){
+    const [helps,applications,helpApplications]=await Promise.all([
+      apiRequest('/api/trabajador/ayudantes/mias'),
+      checked(db.from('postulaciones').select('*,publicaciones(*)').eq('trabajador_id',user.id).order('creado_en',{ascending:false})),
+      apiRequest('/api/trabajador/ayudantes/postulaciones/mias')
+    ]);
+    const completed=applications.filter(a=>a.publicaciones?.estado==='finalizada'&&a.publicaciones?.trabajador_id===user.id).length;
+    const ratings=await db.from('calificaciones').select('puntuacion').eq('trabajador_id',user.id);
+    const scores=ratings.error?[]:ratings.data||[];
+    const average=scores.length?(scores.reduce((sum,x)=>sum+Number(x.puntuacion),0)/scores.length).toFixed(1):'Sin calificaciones';
+    $('#resumenTrabajos').textContent=`${completed} trabajos finalizados · ★ ${average} · ${helps.length} búsquedas de ayudante · ${applications.length} propuestas enviadas`;
+    $('#misAyudantes').innerHTML=helps.map(p=>jobCard(p,
+      `<p class="tag">Ayudante requerido</p><button data-ayudante-detail="${esc(p.id)}">Ver postulantes</button>${p.estado==='abierta'?` <button data-ayudante-cancel="${esc(p.id)}">Cancelar búsqueda</button>`:''}`)).join('')||'<p>Todavía no buscas ayudantes. Usa el botón «Buscar ayudante».</p>';
+    $('#misPostulaciones').innerHTML=(applications.map(a=>jobCard(a.publicaciones,
+      `<p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Tu propuesta: ${money(a.precio_propuesto)}</strong></p>`:''}<p>${a.publicaciones.trabajador_id===user.id?'Fuiste seleccionado':a.publicaciones.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p><button data-chat="${a.id}">Abrir chat</button>`)).join('')+
+      helpApplications.map(a=>jobCard(a,`<span class="tag">Ayudante requerido</span><p>${esc(a.mensaje)}</p><p>${a.ayudante_seleccionado===user.id?'¡Fuiste seleccionado!':a.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p>`)).join(''))||'<p>Aún no enviaste propuestas a trabajos ni a ayudantes.</p>';
+    document.querySelectorAll('[data-ayudante-detail]').forEach(b=>b.onclick=()=>run(async()=>{
+      const proposals=await apiRequest(`/api/trabajador/ayudantes/${b.dataset.ayudanteDetail}/postulaciones`);
+      openForm('Propuestas para tu ayudante',proposals.map(x=>`<article><strong>${esc(x.nombre)}</strong><p>${esc(x.mensaje)}</p><button type="button" data-ayudante-select="${esc(x.id)}">Seleccionar</button></article>`).join('')||'<p>Aún no recibiste propuestas.</p>',async()=>{});
+      document.querySelectorAll('[data-ayudante-select]').forEach(btn=>btn.onclick=()=>run(async()=>{
+        await apiRequest(`/api/trabajador/ayudantes/${b.dataset.ayudanteDetail}/seleccionar/${btn.dataset.ayudanteSelect}`,{method:'POST',body:{}});
+        $('#formDialog').close();notice('Ayudante seleccionado.');await loadPanel();
+      },btn));
+    },b));
+    document.querySelectorAll('[data-ayudante-cancel]').forEach(b=>b.onclick=()=>openForm('Cancelar búsqueda de ayudante',
+      '<p>La publicación dejará de aceptar propuestas.</p>',async()=>{
+        await apiRequest(`/api/trabajador/ayudantes/${b.dataset.ayudanteCancel}/estado`,{method:'PATCH',body:{estado:'cancelada'}});
+        await loadPanel();notice('Búsqueda cancelada.');
+      }));
+  }else{
+    const jobs=await checked(db.from('publicaciones').select('*').eq('cliente_id',user.id).order('creado_en',{ascending:false}));
+    $('#resumenTrabajos').textContent=`${jobs.length} solicitud(es) de servicio publicadas`;
+    $('#misPublicaciones').innerHTML=jobs.map(p=>jobCard(p,`<button data-detail="${p.id}">Ver postulantes y gestionar</button>`)).join('')||'<p>Aún no publicaste trabajos.</p>';
+  }
+  bindDetails($('#panel'));
 }
 function bindDetails(root) {
   root
@@ -366,7 +441,7 @@ async function loadDetail(id) {
   ]);
   let controls = "";
   if (p.estado === "abierta")
-    controls = '<button id="cancelarTrabajo">Cancelar publicación</button>';
+    controls = '<button id="editarTrabajo">Editar publicación</button> <button id="cancelarTrabajo">Cancelar publicación</button>';
   if (p.estado === "asignada")
     controls =
       '<button id="programarTrabajo">📅 Definir horario</button> <button id="finalizarTrabajo" class="primary">Marcar como finalizado</button>';
@@ -382,7 +457,7 @@ async function loadDetail(id) {
     apps
       .map(
         (a) =>
-          `<article><h2>${esc(a.perfiles.nombre)}</h2><p>${esc(a.mensaje)}</p>${p.trabajador_id === a.trabajador_id ? '<span class="tag">Seleccionado</span>' : ""}<div class="tabs"><button data-worker-profile="${esc(a.trabajador_id)}"><i class="fa-solid fa-star" aria-hidden="true"></i> Perfil y reseñas</button><button data-chat="${a.id}">Conversar</button>${p.estado === "abierta" ? `<button data-accept="${a.id}" class="primary">Seleccionar trabajador</button>` : ""}</div></article>`,
+          `<article><h2>${esc(a.perfiles.nombre)}</h2><p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Precio propuesto: ${money(a.precio_propuesto)}</strong></p>`:''}${p.trabajador_id === a.trabajador_id ? '<span class="tag">Seleccionado</span>' : ""}<div class="tabs"><button data-worker-profile="${esc(a.trabajador_id)}"><i class="fa-solid fa-star" aria-hidden="true"></i> Perfil y reseñas</button><button data-chat="${a.id}">Conversar</button>${p.estado === "abierta" ? `<button data-accept="${a.id}" class="primary">Seleccionar trabajador</button>` : ""}</div></article>`,
       )
       .join("");
   if (!apps.length)
@@ -426,6 +501,22 @@ async function loadDetail(id) {
           },
         );
   };
+  if($('#editarTrabajo'))$('#editarTrabajo').onclick=()=>openForm('Editar publicación abierta',
+    `<label>Título<input name="titulo" required minlength="5" maxlength="120" value="${esc(p.titulo)}"></label>
+    <label>Descripción<textarea name="descripcion" required minlength="20" maxlength="4000">${esc(p.descripcion)}</textarea></label>
+    <label>Oficio<select name="oficio_id" required>${catalogs.oficios.map(o=>`<option value="${o.id}" ${o.id===p.oficio_id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select></label>
+    <label>Distrito<select name="distrito_id" required>${catalogs.distritos.map(d=>`<option value="${d.id}" ${d.id===p.distrito_id?'selected':''}>${esc(d.nombre)}</option>`).join('')}</select></label>
+    <label>Fecha<input name="fecha" type="date" value="${esc(p.fecha)}" required></label>
+    <label>Pago (S/)<input name="pago" type="number" min="0.01" step="0.01" value="${Number(p.pago)}" required></label>
+    <label>Modalidad<select name="modalidad_pago">${['Por trabajo','Por día','Por hora'].map(m=>`<option ${m===p.modalidad_pago?'selected':''}>${m}</option>`).join('')}</select></label>
+    <label class="check"><input name="precio_negociable" type="checkbox" ${p.precio_negociable?'checked':''}> Precio negociable</label>`,async f=>{
+    await apiRequest(`/api/cliente/publicaciones/${id}`,{method:'PUT',body:{
+      titulo:String(f.get('titulo')).trim(),descripcion:String(f.get('descripcion')).trim(),oficio_id:Number(f.get('oficio_id')),
+      distrito_id:Number(f.get('distrito_id')),fecha:f.get('fecha'),pago:Number(f.get('pago')),
+      modalidad_pago:f.get('modalidad_pago'),precio_negociable:f.has('precio_negociable'),imagen_paths:[]
+    }});
+    notice('Publicación actualizada.');await loadDetail(id);
+  });
   if ($('#programarTrabajo')) $('#programarTrabajo').onclick=()=>openForm('Programar horario',
     '<label>Desde<input type="time" name="inicio" required></label><label>Hasta<input type="time" name="fin" required></label><p class="muted">Se usará la fecha de la publicación. Los horarios confirmados no pueden cruzarse.</p>',
     async f=>{await checked(db.rpc('programar_publicacion',{p_publicacion:id,p_inicio:f.get('inicio'),p_fin:f.get('fin')}));notice('Horario guardado.');await loadDetail(id);});
@@ -476,8 +567,9 @@ async function loadAgenda() {
       agendaExternos=(resultado.externos||[]).filter(e => e.estado !== 'cancelado');
       loadedFromSpring = true;
     } catch (error) {
-      if (error.status !== 401 && error.status !== 403) throw error;
-      useSupabaseFallback();
+      // Nunca omitir una denegación (401/403) del backend mediante Supabase.
+      // La interfaz comunicará el error para corregir los permisos en origen.
+      throw error;
     }
   }
   if (!loadedFromSpring) {

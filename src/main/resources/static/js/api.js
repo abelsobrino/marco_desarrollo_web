@@ -2,25 +2,17 @@
 let springSessionAvailable = true;
 let originalSupabaseRpc = null;
 function apiEnabled() { return springSessionAvailable && Boolean(window.CHAMBACERCA_CONFIG?.apiBaseUrl); }
-function useSupabaseFallback() {
-  springSessionAvailable = false;
-  if (db && originalSupabaseRpc) db.rpc = originalSupabaseRpc;
-}
 async function verifySpringSession() {
-  if (!apiEnabled() || !db) return;
-  const { data } = await db.auth.getSession();
-  if (!data?.session) return;
-  try { await apiRequest('/api/perfiles/me'); }
-  catch (e) {
-    if (e.status === 401 || e.status === 403) useSupabaseFallback();
-    else throw e;
-  }
+ if(!db || !user)return;
+ // No degradar una sesión 401/403 a acceso directo a Supabase.
+ // Un error de permisos debe impedir el acceso, no cambiar de proveedor.
+ await loadAppRole();
 }
 async function apiRequest(path, { method = "GET", body } = {}) {
-  if (!apiEnabled()) throw new Error("Configura apiBaseUrl en js/config.js y ejecuta Spring Boot.");
+  if (!apiEnabled()) throw new Error("No se detectó la URL del backend. Abre la web desde Spring Boot (localhost:8080) o publica Netlify con el proxy /api configurado.");
   const config = window.CHAMBACERCA_CONFIG;
   const session = db ? (await db.auth.getSession()).data.session : null;
-  if (path !== "/api/registro-dni" && !session?.access_token && !["/api/catalogos/distritos","/api/catalogos/oficios","/api/publicaciones/abiertas"].includes(path) && !/^\/api\/(?:resenas\/|perfiles\/[^/]+\/publico$)/.test(path)) throw new Error("Debes iniciar sesión para continuar.");
+  if (!path.startsWith("/api/auth/") && path !== "/api/registro-dni" && !session?.access_token && !["/api/catalogos/distritos","/api/catalogos/oficios","/api/publicaciones/abiertas"].includes(path) && !/^\/api\/(?:resenas\/|perfiles\/[^/]+\/publico$)/.test(path)) throw new Error("Debes iniciar sesión para continuar.");
   const headers = { "Accept": "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const publicRequest = method === "GET" && (
@@ -35,6 +27,10 @@ async function apiRequest(path, { method = "GET", body } = {}) {
     });
   } catch (_) { throw new Error("No se pudo conectar con Spring Boot. Comprueba que está ejecutándose en el puerto 8080."); }
   if (response.status === 204) return null;
+  const kind = response.headers.get('content-type') || '';
+  if (!kind.includes('json') && path.startsWith('/api/')) {
+    throw new Error('La ruta API no está conectada a Spring Boot. En local abre http://localhost:8080; en Netlify activa el proxy /api con CHAMBACERCA_BACKEND_URL y publica de nuevo.');
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (response.status === 401 && method === 'GET' && db) {
@@ -48,7 +44,7 @@ async function apiRequest(path, { method = "GET", body } = {}) {
       }
     }
     const details = data.fields ? ": " + Object.entries(data.fields).map(([k, v]) => `${k}: ${v}`).join(", ") : "";
-    const failure = new Error((data.error || `Error HTTP ${response.status}`) + details);
+    const failure = new Error((data.error || data.detail || `Error HTTP ${response.status}`) + details);
     failure.status = response.status;
     throw failure;
   }

@@ -14,12 +14,13 @@
   <link rel="stylesheet" href="css/mensajes.css">
   <link rel="stylesheet" href="css/responsive.css">
   <link rel="stylesheet" href="css/transiciones.css">
+<link rel="stylesheet" href="css/admin.css">
 <link rel="stylesheet" href="css/agenda.css" /></head>
 <body>
   <header>
 <a class="brand" href="index.html">Chamba<span>Cerca</span></a>
 <nav>
-<button class="private" data-view="eleccion" hidden=""><i class="fa-solid fa-repeat" aria-hidden="true"></i> 
+<button class="private" id="cambiarModo" data-view="eleccion" hidden=""><i class="fa-solid fa-repeat" aria-hidden="true"></i> 
         Cambiar de modo</button><button class="private" data-view="panel" hidden=""><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> 
         Mi actividad</button><button class="private" data-view="perfil" hidden=""><i class="fa-solid fa-user" aria-hidden="true"></i> Mi perfil</button><button class="primary" data-view="acceso" id="entrar"><i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i> 
         Iniciar sesión</button><button hidden="" id="salir"><i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i> Salir</button><button aria-label="Notificaciones" class="message-button private" data-view="notificaciones" hidden id="btnNotificaciones" title="Notificaciones"><i class="fa-solid fa-bell" aria-hidden="true"></i><span class="unread-badge" id="badgeNotificaciones" hidden></span></button><button aria-label="Mensajes" class="message-button private" data-view="bandeja" hidden="" id="btnMensajes" title="Mensajes">
@@ -29,7 +30,7 @@
 </header>
   <nav class="mobile-bottom-nav fixed-bottom bg-white shadow-sm d-flex justify-content-around align-items-stretch private" id="navegacionMovil" aria-label="Navegación principal móvil" hidden>
     <button type="button" class="mobile-nav-item" data-view="explorar" aria-label="Inicio"><i class="fa-solid fa-house" aria-hidden="true"></i><span>Inicio</span></button>
-    <button type="button" class="mobile-nav-item" data-view="explorar" data-scroll-target="filtros" aria-label="Buscar"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span>Buscar</span></button>
+    <button type="button" class="mobile-nav-item" data-view="eleccion" aria-label="Cambiar de modo"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>Modo</span></button>
     <button type="button" class="mobile-nav-item" data-view="panel" aria-label="Mi actividad"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i><span>Actividad</span></button>
     <button type="button" class="mobile-nav-item" data-view="bandeja" aria-label="Mensajes"><i class="fa-solid fa-comments" aria-hidden="true"></i><span>Mensajes</span><span id="badgeMensajesMovil" class="mobile-unread" hidden></span></button>
     <button type="button" class="mobile-nav-item" data-view="perfil" aria-label="Mi perfil"><i class="fa-solid fa-user" aria-hidden="true"></i><span>Perfil</span></button>

@@ -1,5 +1,6 @@
 package pe.edu.utp.chambacerca;
 import java.time.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -15,7 +16,8 @@ public class ChambaService {
  private final DistritoRepository distritos;
  private final OficioRepository oficios;
  private final JdbcTemplate jdbc;
- ChambaService(PerfilRepository p,PublicacionRepository j,ExternoRepository e,DistritoRepository d,OficioRepository o,JdbcTemplate t){perfiles=p;publicaciones=j;externos=e;distritos=d;oficios=o;jdbc=t;}
+ private final ObjectMapper mapper;
+ ChambaService(PerfilRepository p,PublicacionRepository j,ExternoRepository e,DistritoRepository d,OficioRepository o,JdbcTemplate t,ObjectMapper mapper){perfiles=p;publicaciones=j;externos=e;distritos=d;oficios=o;jdbc=t;this.mapper=mapper;}
  private ResponseStatusException notFound(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"Registro no encontrado");}
  @Transactional
  public Map<String,Object> updateProfile(UUID uid, PerfilRequest input){
@@ -31,7 +33,16 @@ public class ChambaService {
   if(!perfiles.existsById(uid))throw notFound();
   if(!oficios.existsById(input.oficio_id())||!distritos.existsById(input.distrito_id()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Oficio o distrito inválido");
   Publicacion job=new Publicacion();job.id=UUID.randomUUID();job.clienteId=uid;job.titulo=input.titulo().trim();job.descripcion=input.descripcion().trim();job.oficioId=input.oficio_id();job.distritoId=input.distrito_id();job.fecha=input.fecha();job.pago=input.pago();job.modalidadPago=input.modalidad_pago();job.estado="abierta";
-  publicaciones.saveAndFlush(job);return Map.of("id",job.id,"estado",job.estado);
+  publicaciones.saveAndFlush(job);
+  var images=input.imagen_paths()==null?java.util.List.<String>of():input.imagen_paths();
+  for(String path:images){
+   if(path==null||!path.matches("^"+uid.toString()+"/[a-f0-9-]{36}\\.(jpg|jpeg|png|webp)$"))
+    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Ruta de imagen inválida");
+  }
+  try{jdbc.update("update public.publicaciones set precio_negociable=?,imagen_paths=?::jsonb where id=?",
+    input.precio_negociable(),mapper.writeValueAsString(images),job.id);}
+  catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Imágenes inválidas");}
+  return Map.of("id",job.id,"estado",job.estado);
  }
  public List<Map<String,Object>> openJobs(){return publicaciones.findByEstadoAndFechaGreaterThanEqualOrderByFechaAsc("abierta",LocalDate.now(ZoneId.of("America/Lima"))).stream().limit(100).map(j->Map.<String,Object>of("id",j.id,"titulo",j.titulo,"descripcion",j.descripcion,"fecha",j.fecha.toString(),"pago",j.pago,"modalidad_pago",j.modalidadPago,"oficio_id",j.oficioId,"distrito_id",j.distritoId,"estado",j.estado)).toList();}
  public Map<String,Object> agenda(UUID uid, LocalDate desde, LocalDate hasta){

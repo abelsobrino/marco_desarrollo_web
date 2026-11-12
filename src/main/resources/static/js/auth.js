@@ -1,6 +1,6 @@
 "use strict";
 const passwordPolicy = (value) => ({
-  length: value.length >= 8 && value.length <= 72,
+  length: value.length >= 12 && value.length <= 72,
   upper: /[A-ZÁÉÍÓÚÑ]/.test(value),
   lower: /[a-záéíóúñ]/.test(value),
   number: /[0-9]/.test(value),
@@ -8,7 +8,9 @@ const passwordPolicy = (value) => ({
 });
 function assertPassword(password, confirm) {
   if (!Object.values(passwordPolicy(password)).every(Boolean))
-    throw new Error("La contraseña debe tener entre 8 y 72 caracteres, mayúscula, minúscula, número y símbolo.");
+    throw new Error("La contraseña debe tener entre 12 y 72 caracteres, mayúscula, minúscula, número y símbolo.");
+  if (/chambacerca|contraseña|password|123456|qwerty|abcdef/i.test(password))
+    throw new Error('Evita palabras y secuencias fáciles de adivinar.');
   if (password !== confirm) throw new Error("Las contraseñas no coinciden.");
 }
 function updatePasswordFeedback(input) {
@@ -55,25 +57,34 @@ $("#togglePassword").addEventListener("click", () => {
 });
 onSubmit("#login", async (f, form) => {
   requireDB();
-  const data = await checked(
-    db.auth.signInWithPassword({
-      email: f.get("email").trim(),
-      password: f.get("password"),
-    }),
-  );
-  user = data.user;
+  const tokens=await apiRequest('/api/auth/login',{method:'POST',body:{
+    email:String(f.get('email')).trim(),password:String(f.get('password'))
+  }});
+  if (tokens.requires_admin_otp) {
+    // El servidor NO devolvió un token ADMIN: el segundo factor es obligatorio.
+    const previous=(await db.auth.getSession()).data.session;
+    if (previous) await checked(db.auth.signOut());
+    user=null;appRole=null;syncUser();
+    pendingAdminChallenge={id:tokens.challenge_id,email:String(f.get('email')).trim().toLowerCase(),
+      expiresAt:Date.now()+Number(tokens.expires_in||600)*1000};
+    sessionStorage.setItem('chamba_admin_challenge',JSON.stringify(pendingAdminChallenge));
+    $('#adminOtpEmail').textContent=pendingAdminChallenge.email;
+    form.reset();
+    await view('adminOtp');
+    notice('Revisa tu correo e introduce el código de seis dígitos para acceder como administrador.');
+    return;
+  }
+  const session=await checked(db.auth.setSession({access_token:tokens.access_token,refresh_token:tokens.refresh_token}));
+  user=session.user;
+  clearAdminChallenge();
+  await verifySpringSession();
   syncUser();
   form.reset();
-  notice("¡Bienvenido!");
-
-  await loadSessionProfile();
-
-  const savedMode = getSavedMode();
-
-  if (savedMode) {
-    await chooseMode(savedMode);
-  } else {
-    await view("eleccion");
+  notice('¡Bienvenido!');
+  if(appRole==='ADMIN')await view('admin');
+  else {
+    await loadSessionProfile();
+    await chooseMode(initialMode());
   }
 });
 onSubmit("#registro", async (f, form) => {
@@ -83,16 +94,21 @@ onSubmit("#registro", async (f, form) => {
   const fecha = String(f.get("fecha_nacimiento") || "");
   const password = String(f.get("password") || "");
   assertPassword(password, String(f.get("confirmar_password") || ""));
+  const rol=String(f.get('rol')||'');
+  if(!['CLIENTE','TRABAJADOR'].includes(rol))throw new Error('Elige si te registrarás como cliente o trabajador.');
   if (!dniValidated || dniValidated.dni !== dni || dniValidated.nombre !== nombre) throw new Error("Primero consulta el DNI.");
   if (!f.has("acepto")) throw new Error("Acepta los términos y condiciones.");
   const registroBody = { accion: "registrar", dni, fecha_nacimiento: fecha,
-    email: String(f.get("email") || "").trim(), password, acepto: true };
+    email: String(f.get("email") || "").trim(), password, acepto: true, rol };
   const {data,error} = apiEnabled() ? {data:await apiRequest('/api/registro-dni',{method:'POST',body:registroBody}),error:null} : await db.functions.invoke("registro-dni",{body:registroBody});
   if (error || data?.error || !data?.ok) throw new Error(data?.error || "No se pudo completar el registro.");
   dniValidated = null;
+  pendingVerificationEmail=String(f.get('email')||'').trim().toLowerCase();
+  sessionStorage.setItem('chamba_pending_email',pendingVerificationEmail);
   form.reset();
-  $("#registroEstado").textContent = "Revisa tu correo y confirma la cuenta antes de ingresar.";
-  notice("Consulta tu correo para confirmar el registro.");
+  $('#correoVerificacion').textContent=pendingVerificationEmail;
+  await view('verificacion');
+  notice('Escribe el código de seis dígitos que enviamos a tu correo.');
 });
 $("#salirDesdePerfil").addEventListener("click", () => $("#salir").click());
 $("#salir").addEventListener("click", () =>
@@ -100,6 +116,9 @@ $("#salir").addEventListener("click", () =>
     requireDB();
     await checked(db.auth.signOut());
     user = null;
+    appRole=null;
+    clearAdminChallenge();
+    document.body.classList.remove('admin-session');
     profile = null;
     conversation = null;
     syncUser();
@@ -110,24 +129,50 @@ $("#salir").addEventListener("click", () =>
     notice("Sesión cerrada.");
   }),
 );
-$("#recuperar").addEventListener("click", () =>
-  run(async () => {
-    requireDB();
-    const email = $("#login [name=email]");
-    if (!email.value || !email.reportValidity())
-      throw new Error(
-        "Escribe tu correo en el formulario de inicio de sesión.",
-      );
-    await checked(
-      db.auth.resetPasswordForEmail(email.value.trim(), {
-        redirectTo: location.origin + location.pathname,
-      }),
-    );
-    notice(
-      "Si el correo está registrado, recibirás un enlace para cambiar tu contraseña.",
-    );
-  }),
-);
+async function sendRecoveryOtp(email){
+  await checked(db.auth.resetPasswordForEmail(email));
+  pendingRecoveryEmail=email;
+  sessionStorage.setItem('chamba_recovery_email',email);
+  $('#correoRecuperacion').textContent=email;
+  await view('codigoRecuperacion');
+  notice('Si el correo existe, recibirás un código de seis dígitos.');
+}
+$('#recuperar').addEventListener('click',()=>run(async()=>{
+  const field=$('#login [name=email]');
+  if(!field.value||!field.reportValidity())throw new Error('Escribe tu correo para recuperar el acceso.');
+  await sendRecoveryOtp(field.value.trim().toLowerCase());
+}));
+onSubmit('#verificarRegistro',async(f,form)=>{
+  if(!pendingVerificationEmail)throw new Error('Vuelve a iniciar tu registro.');
+  const result=await checked(db.auth.verifyOtp({email:pendingVerificationEmail,token:String(f.get('codigo')).trim(),type:'email'}));
+  user=result.user;
+  pendingVerificationEmail='';sessionStorage.removeItem('chamba_pending_email');
+  form.reset();
+  await verifySpringSession();syncUser();
+  if(appRole==='ADMIN')await view('admin');
+  else {await loadSessionProfile();await chooseMode(initialMode());}
+  notice('Correo confirmado. Cuenta activa.');
+});
+$('#reenviarCodigoRegistro').onclick=()=>run(async()=>{
+  if(!pendingVerificationEmail)throw new Error('Primero regístrate.');
+  await checked(db.auth.resend({type:'signup',email:pendingVerificationEmail}));
+  notice('Código reenviado. Revisa tu bandeja de entrada.');
+},$('#reenviarCodigoRegistro'));
+onSubmit('#verificarRecuperacion',async(f,form)=>{
+  if(!pendingRecoveryEmail)throw new Error('Primero solicita un código de recuperación.');
+  const response=await apiRequest('/api/auth/desbloquear',{method:'POST',body:{
+    email:pendingRecoveryEmail,codigo:String(f.get('codigo')).trim()
+  }});
+  const result=await checked(db.auth.setSession({access_token:response.access_token,refresh_token:response.refresh_token}));
+  pendingRecoveryEmail='';sessionStorage.removeItem('chamba_recovery_email');
+  user=result.user;form.reset();
+  await view('recuperacion');
+  notice('Identidad verificada. Establece una contraseña nueva.');
+});
+$('#reenviarRecuperacion').onclick=()=>run(async()=>{
+  if(!pendingRecoveryEmail)throw new Error('Solicita primero el código.');
+  await sendRecoveryOtp(pendingRecoveryEmail);
+},$('#reenviarRecuperacion'));
 onSubmit("#nuevaPassword", async (f, form) => {
   if (!user) throw new Error("El enlace de recuperación no está activo o ha caducado. Solicita uno nuevo.");
   const password = String(f.get("password") || "");
@@ -136,5 +181,35 @@ onSubmit("#nuevaPassword", async (f, form) => {
   form.reset();
   notice("Contraseña actualizada.");
   await checked(db.auth.signOut());
+  user=null;appRole=null;syncUser();
   await view("acceso");
 });
+
+// Verificación ADMIN: el código se valida en Spring Boot, no sólo en JavaScript.
+onSubmit('#validarAdminOtp', async (f, form) => {
+  if (!pendingAdminChallenge || Date.now() >= pendingAdminChallenge.expiresAt) {
+    clearAdminChallenge();
+    throw new Error('El código ha caducado. Vuelve a iniciar sesión.');
+  }
+  const codigo=String(f.get('codigo')||'').trim();
+  if (!/^\d{6}$/.test(codigo)) throw new Error('Escribe los seis dígitos que recibiste.');
+  const tokens=await apiRequest('/api/auth/admin/verify',{method:'POST',body:{
+    challenge_id:pendingAdminChallenge.id,codigo
+  }});
+  const session=await checked(db.auth.setSession({access_token:tokens.access_token,refresh_token:tokens.refresh_token}));
+  user=session.user;
+  await verifySpringSession();
+  if (appRole !== 'ADMIN') {
+    await checked(db.auth.signOut());
+    user=null;appRole=null;syncUser();
+    throw new Error('Esta cuenta no tiene permisos de administrador.');
+  }
+  clearAdminChallenge();
+  form.reset();syncUser();
+  await view('admin');
+  notice('Código confirmado. Acceso de administrador autorizado.');
+});
+$('#adminOtpCancelar').addEventListener('click',()=>run(async()=>{
+  clearAdminChallenge();
+  await view('acceso');
+}));
