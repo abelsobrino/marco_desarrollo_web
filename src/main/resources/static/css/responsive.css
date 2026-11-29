@@ -75,7 +75,7 @@
   }
 }
 
-/* Prototipo V2: cabecera compacta y navegación inferior Bootstrap */
+
 .mobile-bottom-nav { display: none !important; }
 .mobile-unread { position: absolute; top: 6px; right: 14%; color: white; background: #d93943; border-radius: 14px; min-width: 18px; padding: 1px 4px; font-size: 10px; line-height: 16px; }
 @media (max-width: 991.98px) {

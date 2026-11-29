@@ -45,7 +45,6 @@ class AuthManagementConfiguration {
  @Bean AuthenticationManager authenticationManager(SupabasePasswordProvider provider){return new ProviderManager(provider);}
 }
 
-// Spring AuthenticationManager usa este proveedor; Supabase Auth comprueba BCrypt.
 @org.springframework.stereotype.Component
 class SupabasePasswordProvider implements AuthenticationProvider {
  private final JdbcTemplate jdbc;
@@ -156,7 +155,7 @@ class AuthController {
  @GetMapping("/api/auth/admin/status")
  Map<String,Object> adminStatus(JwtAuthenticationToken token){
   UUID sid=UUID.fromString(token.getToken().getClaimAsString("session_id"));
-  Long remaining=jdbc.queryForObject("SELECT greatest(0, floor(extract(epoch from (verificado_en+interval '10 minutes'-clock_timestamp()))))::bigint FROM public.admin_verified_sessions WHERE session_id=? AND usuario_id=?",Long.class,sid,UUID.fromString(token.getName()));
+  Long remaining=jdbc.queryForObject("SELECT greatest(0, floor(extract(epoch from (verificado_en+interval '15 minutes'-clock_timestamp()))))::bigint FROM public.admin_verified_sessions WHERE session_id=? AND usuario_id=?",Long.class,sid,UUID.fromString(token.getName()));
   return Map.of("remaining_seconds",remaining==null?0:remaining);
  }
  @PostMapping("/api/auth/desbloquear")
@@ -176,8 +175,6 @@ class AuthController {
  }
  @GetMapping("/api/cuenta/rol")
  Map<String,Object> role(JwtAuthenticationToken user){
-  // El campo rol mantiene la preferencia inicial de registro para la interfaz;
-  // las capacidades reales se asignan únicamente en Spring Security.
   UUID id=UUID.fromString(user.getName());
   String role=jdbc.queryForObject("select rol from public.app_user_roles where usuario_id=?",
    String.class,id);

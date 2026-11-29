@@ -5,7 +5,6 @@ import java.util.*;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
-/** Sólo /api/admin/** (SecurityConfig exige ROLE_ADMIN y el OTP de la sesión). */
 @RestController
 @RequestMapping("/api/admin/informes")
 class AdminReportsController {

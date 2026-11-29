@@ -23,12 +23,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 record AdminOtpInput(@NotNull UUID challenge_id, @NotBlank @Pattern(regexp="[0-9]{6}") String codigo) {}
 
-/**
- * Dos factores de acceso para ADMIN, obligatorio también al llamar a la API directamente.
- * El primer factor lo valida AuthenticationManager/SupabasePasswordProvider.
- * El segundo es un OTP enviado y validado por Supabase Auth; jamás se envía un JWT
- * de administrador al navegador hasta completar AMBOS factores.
- */
 @Service
 class AdminOtpService {
  private static final Duration OTP_WINDOW = Duration.ofMinutes(5);
@@ -50,11 +44,9 @@ class AdminOtpService {
  UUID begin(UUID userId, String email) {
   if (publishableKey == null || publishableKey.isBlank())
    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Falta configuración de Supabase");
-  // Serializar envíos por usuario, incluyendo nuevos intentos de login.
   jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))", (rs,n)->true, userId.toString());
   Boolean cooldown=jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM public.admin_login_challenges WHERE usuario_id=? AND creado_en>clock_timestamp()-interval '2 minutes')",Boolean.class,userId);
   if(Boolean.TRUE.equals(cooldown))throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Espera dos minutos desde el último envío del código");
-  // Invalidar intentos previos de este usuario; sólo el último desafío se acepta.
   jdbc.update("DELETE FROM public.admin_login_challenges WHERE usuario_id=?", userId);
   UUID challengeId = UUID.randomUUID();
   jdbc.update("""
@@ -62,10 +54,8 @@ class AdminOtpService {
    VALUES(?,?,now() + interval '5 minutes')
    """, challengeId, userId);
   try {
-   // create_user=false: este endpoint NUNCA crea un usuario nuevo.
    HttpResponse<String> response = call("/otp", Map.of("email", email, "create_user", false));
    if (response.statusCode() < 200 || response.statusCode() >= 300) {
-    // Supabase puede aplicar sus límites de reenvío de 60 segundos.
     throw new ResponseStatusException(
      response.statusCode() == 429 ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_GATEWAY,
      "No se pudo enviar el código. Revisa SMTP y la plantilla Magic Link de Supabase.");
@@ -122,7 +112,6 @@ class AdminOtpService {
    String returnedId = payload.path("user").path("id").asText("");
    if (token.isBlank() || refresh.isBlank() || !c.userId().toString().equals(returnedId))
     throw invalidCode();
-   // Solo se admiten sesiones NUEVAS emitidas por Supabase para el OTP verificado.
    var claims = SignedJWT.parse(token).getJWTClaimsSet();
    UUID sessionId = UUID.fromString(claims.getStringClaim("session_id"));
    if (!c.userId().toString().equals(claims.getSubject())) throw invalidCode();
@@ -134,7 +123,7 @@ class AdminOtpService {
     """, sessionId, c.userId(), sessionId, c.userId());
    if (inserted != 1) throw invalidCode();
    jdbc.update("UPDATE public.admin_login_challenges SET consumido=true WHERE id=?",challengeId);
-   return Map.of("access_token",token,"refresh_token",refresh,"token_type","bearer","admin_expires_in",600);
+   return Map.of("access_token",token,"refresh_token",refresh,"token_type","bearer","admin_expires_in",900);
   } catch (ResponseStatusException ex) { throw ex; }
     catch (InterruptedException ex) { Thread.currentThread().interrupt();throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Error de verificación"); }
     catch (Exception ex) { throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"No se pudo validar el segundo factor"); }

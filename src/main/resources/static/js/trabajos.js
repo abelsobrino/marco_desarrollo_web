@@ -58,6 +58,7 @@ onSubmit("#publicacionForm", async (f, form) => {
 $("#publicacionForm [name=fecha]").min = today();
 onSubmit("#filtros", async () => {
   requireDB();
+  invalidateReadCache();
   await search(true);
 });
 function workerCard(p) {
@@ -187,12 +188,13 @@ async function search(applyFilters = false) {
 
   let rows = [];
 
-
   if (mode === "trabajadores") {
+    rows = await cachedRead(["workers", applyFilters ? district : "", applyFilters ? category : "", applyFilters ? skill : ""], 30000, async () => {
+    let rows = [];
     let query = db
       .from("perfiles")
       .select(
-        "*,perfil_oficios(*),calificaciones!calificaciones_trabajador_id_fkey(puntuacion)",
+        "id,nombre,distrito_id,foto_path,presentacion,perfil_oficios(oficio_id,experiencia),calificaciones!calificaciones_trabajador_id_fkey(puntuacion)",
       )
       .eq("ofrece_servicios", true)
       .order("nombre")
@@ -226,6 +228,8 @@ async function search(applyFilters = false) {
         }
       }
     }
+    return rows;
+    });
     rows = ordenarPorDistancia(rows);
 
     if (generation !== searchGeneration) {
@@ -263,13 +267,15 @@ async function search(applyFilters = false) {
       return;
     }
 
+    rows = await cachedRead(["jobs", today(), applyFilters ? district : "", applyFilters ? category : "", applyFilters ? skill : "", relevant, userSkills], 15000, async () => {
+    let rows = [];
     let query = db
       .from("publicaciones")
       .select("*")
       .eq("estado", "abierta")
       .gte("fecha", today())
       .in("oficio_id", relevant.length?relevant:userSkills)
-      .neq("cliente_id", user.id) // Una cuenta no puede postular a su propio anuncio.
+      .neq("cliente_id", user.id)
       .order("fecha").order("hora_requerida",{nullsFirst:false}).order("id");
 
     if (applyFilters && district) {
@@ -282,11 +288,12 @@ async function search(applyFilters = false) {
       else query=query.eq("oficio_id",-1);
     }
 
-    // Paginar para que las ofertas más cercanas no queden fuera del primer lote.
     for(let offset=0;;offset+=500){
       const batch=await checked(query.range(offset,offset+499)); rows.push(...batch);
-      if(batch.length<500 || generation!==searchGeneration)break;
+      if(batch.length<500)break;
     }
+    return rows;
+    });
     rows = ordenarSolicitudes(rows.filter(p=>!solicitudVencida(p)));
     if(since)rows=rows.filter(p=>p.fecha>=since);
     if(minPay)rows=rows.filter(p=>Number(p.pago)>=minPay);
@@ -364,7 +371,7 @@ async function search(applyFilters = false) {
 
   if(mode==='trabajos' && user && appRole!=='ADMIN'){
     try {
-      const opportunities=await apiRequest('/api/trabajador/ayudantes');
+      const opportunities=await cachedRead('helpers:open', 15000, () => apiRequest('/api/trabajador/ayudantes'));
       if(generation!==searchGeneration)return;
       const helpers=ordenarPorDistancia(opportunities.filter(a=>a.estado==='abierta' && !solicitudVencida(a) && a.trabajador_id!==user.id
         && (!since || a.fecha>=since) && (!minPay || Number(a.pago)>=minPay)
@@ -377,7 +384,7 @@ async function search(applyFilters = false) {
         $('#resultados').insertAdjacentHTML('beforeend',helpers.map(p=>jobCard(p,
           `<span class="tag">Ayudante requerido · Por ${esc(p.solicitante)}</span><button class="primary" data-helper-apply="${esc(p.id)}">Ofrecerme como ayudante</button>`)).join(''));
         rows=ordenarSolicitudes(rows.concat(helpers));
-        // Mover tarjetas ya renderizadas conserva los listeners de ambos tipos.
+
         const container=$('#resultados');
         const cards=new Map([...container.querySelectorAll('[data-job-id]')].map(el=>[el.dataset.jobId,el]));
         rows.forEach(row=>{const card=cards.get(String(row.id));if(card)container.appendChild(card);});
@@ -408,7 +415,7 @@ async function search(applyFilters = false) {
     `;
   }
 }
-// Una tarjeta abierta no permanece visible una vez vencida, aun sin recargar.
+
 setInterval(()=>{
   if(activeView!=="explorar"||mode!=="trabajos")return;
   const container=$("#resultados");
@@ -598,6 +605,7 @@ async function loadDetail(id) {
           notice("Calificación guardada.");
         },
       );
+  detailRouteId=id;
   await view("detalle");
 }
 
@@ -626,8 +634,7 @@ async function loadAgenda() {
       agendaExternos=(resultado.externos||[]).filter(e => e.estado !== 'cancelado');
       loadedFromSpring = true;
     } catch (error) {
-      // Nunca omitir una denegación (401/403) del backend mediante Supabase.
-      // La interfaz comunicará el error para corregir los permisos en origen.
+
       throw error;
     }
   }

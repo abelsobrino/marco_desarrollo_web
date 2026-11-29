@@ -13,18 +13,27 @@ async function start() {
     throw new Error(
       "No se pudo cargar Supabase. Revisa tu conexión a Internet.",
     );
-  // Borra únicamente los tokens persistentes de versiones anteriores de este proyecto.
+
   const authKey = `sb-${new URL(config.supabaseUrl).hostname.split('.')[0]}-auth-token`;
   try { for (const suffix of ['', '-code-verifier', '-user']) localStorage.removeItem(authKey + suffix); } catch (_) {}
-  // Tokens en memoria: ni cerrar la pestaña ni recargar restaura una sesión anterior.
+
+  const previousMeta=tabSessionRead();
+  const hadTab=tabCanRestore(previousMeta);
+  if(!hadTab)tabSessionClear(authKey);
+  const restoreRoute=history.state?.ccRoute;
+  recoverySession=hadTab && !!previousMeta.recovery;
+  lastHumanActivity=hadTab?previousMeta.lastActivity:Date.now();
   db = window.supabase.createClient(config.supabaseUrl, config.supabaseKey, {
-    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: true }
+    auth: { storage: tabAuthStorage(), storageKey: authKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
   installSpringRpc();
   db.auth.onAuthStateChange((event, session) => {
     if (event === "PASSWORD_RECOVERY") { recoverySession = true; appRole = null; }
-    if (event === "SIGNED_OUT") { clearSecurityTime(); recoverySession = false; appRole = null; profile = null; userSkills = []; window.userCoords = null; }
-    if(!user&&session?.user)lastHumanActivity=Date.now();
+    if (event === "SIGNED_OUT") { tabSessionClear(authKey); clearSecurityTime(); recoverySession = false; appRole = null; profile = null; userSkills = []; window.userCoords = null; }
+    if(session?.user){
+      if(!user && !(hadTab&&previousMeta.userId===session.user.id&&event==='INITIAL_SESSION'))lastHumanActivity=Date.now();
+      tabRememberUser(session,recoverySession);
+    }
     user = session?.user || null;
     syncUser();
     if (event === "PASSWORD_RECOVERY")
@@ -32,12 +41,18 @@ async function start() {
     if (event === "SIGNED_OUT") {
       clearInterval(chatTimer);
       conversation = null;
-      if (!["explorar", "acceso", "registroVista", "adminOtp"].includes(activeView) && !pendingAdminChallenge)
-        setTimeout(() => run(() => view("acceso")), 0);
+      if (!["acceso", "registroVista"].includes(activeView) && !pendingAdminChallenge)
+        setTimeout(() => run(() => view("acceso",{historyMode:"replace"})), 0);
     }
   });
   const session = await checked(db.auth.getSession());
   user = session.session?.user || null;
+  if(user && hadTab && previousMeta.userId!==user.id && !recoverySession){await db.auth.signOut({scope:'local'});user=null;}
+  if(user && hadTab && !recoverySession){
+    try {await apiRequest('/api/sesion/restaurar');}
+    catch(error){await db.auth.signOut({scope:'local'});tabSessionClear(authKey);user=null;notice('Vuelve a iniciar sesión para continuar.',true);}
+  }
+  if(!user && previousMeta && !hadTab)notice('Tu sesión anterior venció. Inicia sesión nuevamente.',true);
   syncUser();
   async function loadCatalog(name, endpoint) {
     if (apiEnabled()) {
@@ -54,7 +69,7 @@ async function start() {
   }
   const [districts, skills] = await Promise.all([
     loadCatalog("distritos", "/api/catalogos/distritos"),
-    apiRequest("/api/catalogos/oficios"),
+    typeof cachedRead === "function" ? cachedRead("catalog:oficios", 60000, () => apiRequest("/api/catalogos/oficios")) : apiRequest("/api/catalogos/oficios"),
   ]);
   if(!Array.isArray(skills)||!skills.length||!skills.every(o=>o.categoria_id!=null))throw new Error("Catálogo no migrado. Ejecuta sql/2026-11-28-categorias.sql en Supabase.");
   catalogs = { distritos: districts, oficios: skills };
@@ -76,20 +91,21 @@ async function start() {
     try {
       await verifySpringSession();
       syncUser();
-      if(appRole==='ADMIN')await view('admin');
-      else {
+      if(appRole!=='ADMIN'){
         await loadSessionProfile();
-        await chooseMode(initialMode());
+        await chooseMode(initialMode(),false);
       }
+      if(restoreRoute?.owner===user.id && !adminLocked)await restoreNavigation(restoreRoute);
+      else await view(appRole==='ADMIN'?'admin':'explorar',{historyMode:'replace'});
     } catch (error) {
-      // Una sesión administrativa anterior sin OTP verificado NO se reutiliza.
+
       await db.auth.signOut();
       user=null;appRole=null;syncUser();
-      await view('acceso');
+      await view('acceso',{historyMode:'replace'});
       notice('Por seguridad, vuelve a iniciar sesión para verificar tu correo.',true);
     }
   } else {
-    await search(false);
+    await view(previousMeta?"acceso":"explorar",{historyMode:"replace"});
     if (!user && pendingAdminChallenge) {
       $('#adminOtpEmail').textContent=pendingAdminChallenge.email;
       await view('adminOtp');

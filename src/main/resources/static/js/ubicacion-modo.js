@@ -61,15 +61,14 @@ $("#gps").onclick = () =>
     await search(true);
   }, $("#gps"));
 
-async function chooseMode(choice) {
+async function chooseMode(choice, navigate=true) {
   if (!user) {
     await view("acceso");
     return;
   }
 
   if(appRole==='ADMIN'){await view('admin');return;}
-  // Una cuenta normal puede contratar y trabajar. El modo es una preferencia
-  // de interfaz, no un rol de seguridad ni una autorización para ADMIN.
+
   if(!['contratar','trabajar'].includes(choice))throw new Error('Modo no válido.');
   if(!['CLIENTE','TRABAJADOR'].includes(appRole))throw new Error('Cuenta sin permisos de usuario.');
   const hiring = choice === "contratar";
@@ -106,7 +105,7 @@ async function chooseMode(choice) {
   const filter = $('#filtros');
   filter.elements.categoria.value='';
   configureCategory(filter);
-  await view("explorar");
+  if(navigate)await view("explorar");
 }
 document
   .querySelectorAll("[data-mode]")

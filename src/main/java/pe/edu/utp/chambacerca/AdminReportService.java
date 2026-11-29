@@ -11,7 +11,6 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Informes consultados en el servidor. El cliente nunca envía SQL ni nombres de columnas SQL. */
 @Service
 class AdminReportService {
  static final int PREVIEW_ROWS=12;
@@ -240,8 +239,6 @@ class AdminReportService {
  }
  private Map<String,Object> metrics(LocalDate from,LocalDate to,Integer oficio,String role){
   var map=new LinkedHashMap<String,Object>();
-  // No incluir cuentas ADMIN ni en totales ni en informes exportados.
-  // El filtro de rol es limitado por el servidor a CLIENTE/TRABAJADOR.
   var userBind=new MapSqlParameterSource();
   String userWhere=" WHERE r.rol IN ('CLIENTE','TRABAJADOR')";
   if(!role.isBlank()){userWhere+=" AND r.rol=:rol";userBind.addValue("rol",role);}

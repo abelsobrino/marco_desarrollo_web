@@ -88,6 +88,7 @@ async function loadAppRole(){
  const data=await apiRequest('/api/cuenta/rol');
  if(!['ADMIN','CLIENTE','TRABAJADOR'].includes(data.rol))throw new Error('La cuenta no tiene un rol válido.');
  appRole=data.rol;
+ if(typeof tabRememberRole==='function')tabRememberRole(appRole);
  if(appRole==='ADMIN')await startAdminClock();
  await sendActivity();
  document.body.classList.toggle('admin-session',appRole==='ADMIN');
@@ -101,8 +102,7 @@ function requireRole(expected){
  }
  if(expected==='ADMIN' || !['CLIENTE','TRABAJADOR'].includes(appRole))
    throw new Error('No tienes permiso para esta acción.');
- // CLIENTE/TRABAJADOR es la preferencia inicial del registro, no una limitación
- // entre los modos normales. El servidor sigue comprobando los permisos reales.
+
 }
 
 function modeStorageKey() {
@@ -198,4 +198,32 @@ function fillSelect(node, rows, empty) {
     rows
       .map((r) => `<option value="${r.id}">${esc(r.nombre)}</option>`)
       .join("");
+}
+
+const readCache = new Map();
+let readCacheGeneration = 0;
+function invalidateReadCache() {
+  readCacheGeneration++;
+  readCache.clear();
+}
+function cachedRead(key, ttl, loader, force = false) {
+  const scopedKey = JSON.stringify([user?.id || null, key]);
+  const now = Date.now();
+  const existing = readCache.get(scopedKey);
+  if (!force && existing && (existing.pending || existing.expires > now)) return existing.promise;
+  for (const [k, value] of readCache) if (!value.pending && value.expires <= now) readCache.delete(k);
+  if (readCache.size >= 60) readCache.delete(readCache.keys().next().value);
+  const generation = readCacheGeneration;
+  const entry = {pending: true, expires: 0};
+  entry.promise = Promise.resolve().then(loader).then(value => {
+    entry.pending = false;
+    entry.expires = Date.now() + ttl;
+    if (generation !== readCacheGeneration && readCache.get(scopedKey) === entry) readCache.delete(scopedKey);
+    return value;
+  }, error => {
+    if (readCache.get(scopedKey) === entry) readCache.delete(scopedKey);
+    throw error;
+  });
+  readCache.set(scopedKey, entry);
+  return entry.promise;
 }

@@ -115,7 +115,7 @@ onSubmit("#mensajeForm", async (f, form) => {
   $("#mensajes").scrollTop = $("#mensajes").scrollHeight;
 });
 async function refreshInbox() {
-  // El buzón solo corresponde a cuentas normales, en cualquiera de los dos modos.
+
   if (!user || !db || inboxPending || !['CLIENTE', 'TRABAJADOR'].includes(appRole)) return;
   inboxPending = true;
   const owner = user.id;
@@ -126,8 +126,7 @@ async function refreshInbox() {
     ]);
     if (owner !== user?.id) return;
     const jobs = jobsResult.status === "fulfilled" ? jobsResult.value : null;
-    // Un 401/403 desde Spring Security no autoriza a saltar a Supabase.
-    // Mostrar el error y conservar la verificación del servidor.
+
     const resolvedJobs = jobs;
     inboxRows = resolvedJobs && !resolvedJobs.error ? resolvedJobs.data || [] : [];
     if (directResult.status === "rejected") directInboxRows = [];

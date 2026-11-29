@@ -113,7 +113,7 @@ dialog::backdrop {
   font-size: 14px;
   color: #aa2727;
 }
-/* Mejoras de lectura y avisos */
+
 #terminosDialog{max-width:min(760px,94vw);border:0;border-radius:18px;padding:26px;max-height:85vh;overflow:auto;box-shadow:0 22px 80px #0004}
 #terminosDialog::backdrop{background:#14243599}
 .terms-content{line-height:1.65}.terms-content h2{font-size:1.5rem}
@@ -126,7 +126,7 @@ button .fa-solid {font-size:.95em;vertical-align:baseline;margin-right:.32em;}
 button.password-toggle .fa-solid,button.message-button .fa-solid,button[aria-label="Semana anterior"] .fa-solid,button[aria-label="Semana siguiente"] .fa-solid {margin-right:0;}
 .message-button .fa-solid {font-size:20px;}
 
-/* Perfil público: calificaciones completas */
+
 .public-profile-hero { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .public-profile-hero .avatar { width: 92px; height: 92px; }
 .public-profile-hero h1 { margin-top: 0; margin-bottom: 6px; }

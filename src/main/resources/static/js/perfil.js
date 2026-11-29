@@ -26,8 +26,7 @@ async function loadProfile() {
     form.elements[key].value = profile[key] ?? "";
   form.elements.nombre.readOnly = true;
   form.elements.nombre.title = "El nombre verificado no se puede modificar.";
-  // El usuario decide si su perfil está visible como trabajador, aunque
-  // inicialmente se haya registrado en el modo de contratación.
+
   form.elements.ofrece_servicios.checked = Boolean(profile.ofrece_servicios);
   form.elements.ofrece_servicios.disabled = appRole==='ADMIN';
   await loadMySkills();
@@ -60,6 +59,7 @@ async function loadMySkills() {
                 .eq("perfil_id", user.id)
                 .eq("oficio_id", b.dataset.remove),
             );
+            invalidateReadCache();
             await loadSessionProfile();
             await loadMySkills();
           }, b)),
@@ -104,6 +104,7 @@ onSubmit("#perfilForm", async (f, form) => {
   }
   if (uploaded && profile.foto_path)
     await db.storage.from("avatares").remove([profile.foto_path]);
+  invalidateReadCache();
   form.elements.foto.value = "";
   await loadProfile();
   notice("Perfil guardado.");
@@ -119,6 +120,7 @@ onSubmit("#oficioForm", async (f) => {
       experiencia: Number(f.get("experiencia")),
     }),
   );
+  invalidateReadCache();
   await loadSessionProfile();
   await loadMySkills();
   notice("Oficio guardado.");

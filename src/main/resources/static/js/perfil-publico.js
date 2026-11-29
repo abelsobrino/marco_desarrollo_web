@@ -12,10 +12,14 @@ async function openWorkerProfile(id) {
   requireDB();
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Perfil inválido.");
   perfilPublicoOrigen = activeView === "perfilPublico" ? perfilPublicoOrigen : activeView;
-  const [perfilResp, skillsResp] = await Promise.all([
+  const [perfilResp, skillsResp] = await cachedRead(["worker-profile", id], 30000, async () => {
+    const results = await Promise.all([
     db.from("perfiles").select("id,nombre,presentacion,distrito_id,foto_path,ofrece_servicios").eq("id", id).single(),
     db.from("perfil_oficios").select("oficio_id,experiencia").eq("perfil_id", id),
   ]);
+    if (results.some(r => r.error)) throw new Error("No se pudo consultar el perfil del trabajador.");
+    return results;
+  });
   if (perfilResp.error || !perfilResp.data) throw new Error("No se pudo consultar el perfil del trabajador.");
   const p = perfilResp.data;
   if (!p.ofrece_servicios && user?.id !== id) throw new Error("Este perfil no ofrece servicios actualmente.");
@@ -48,7 +52,7 @@ async function openWorkerProfile(id) {
   $("#perfilPublicoEstado").textContent = "";
   $("#perfilPublicoResenas").replaceChildren();
   await view("perfilPublico");
-  const {data, error} = apiEnabled() ? {data:await apiRequest(`/api/resenas/${id}`),error:null} : await db.rpc("resenas_publicas_trabajador", {p_trabajador:id});
+  const {data, error} = apiEnabled() ? {data:await cachedRead(["reviews", id], 30000, () => apiRequest(`/api/resenas/${id}`)),error:null} : await db.rpc("resenas_publicas_trabajador", {p_trabajador:id});
   if (perfilPublicoConsultado !== id) return;
   if (error) {
     $("#perfilPublicoResumen").textContent = "";

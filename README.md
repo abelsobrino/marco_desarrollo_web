@@ -1,12 +1,28 @@
 # ChambaCerca
 
-## Actualización final: seguridad temporal (JWT y OTP)
+## v1.0.10 — versión final optimizada
 
-Esta entrega integra el flujo de la Semana 15: JWT Bearer de Supabase validado por Spring Security; permisos de 5 minutos de un solo uso para publicar trabajos, solicitar ayudantes y editar publicaciones; acceso ADMIN de 10 minutos con nueva verificación OTP; OTP de 5 minutos con reenvío cada 2 minutos; inactividad de 20 minutos y tokens en memoria. Los permisos de operación son credenciales opacas adicionales, no JWT. Se conservan PostgreSQL, categorías, perfiles multiespecialidad, solicitudes, chat, horarios, catálogo administrativo y reportes PDF/XLSX.
+Esta versión mantiene las reglas de v1.0.9. No requiere una nueva migración SQL si v1.0.9 ya está instalada. Las vistas HTML se cargan una sola vez por documento; los scripts se descargan en paralelo y se ejecutan en orden. Los recursos estáticos versionados se pueden almacenar en la caché HTTP durante una hora. El navegador vuelve a consultar el documento principal para detectar nuevas versiones.
 
-**Instalación obligatoria antes de arrancar:** respaldar Supabase, ejecutar `sql/2026-11-28-horarios.sql` y `sql/2026-11-28-seguridad-temporal.sql` por separado y configurar Auth (JWT 900 s, OTP 300 s, reenvío 120 s). No repetir las categorías ya migradas. Luego ejecutar `guardar-credenciales.ps1` e `iniciar.ps1`. Consulta [la guía completa y pruebas](docs/SEGURIDAD_TEMPORAL.md).
+| Lecturas reutilizadas en memoria | Vigencia máxima |
+|---|---:|
+| Catálogo de oficios | 60 segundos |
+| Trabajadores, perfiles públicos y reseñas | 30 segundos |
+| Ofertas y solicitudes de ayudantes | 15 segundos |
 
-La integración real con Supabase debe comprobarse antes de desplegar.
+La caché se limita a 60 entradas por documento, separadas por cuenta. Las escrituras de negocio exitosas mediante Spring y las modificaciones directas del perfil invalidan las lecturas. La búsqueda manual vuelve a consultar los datos. Las solicitudes vencidas se filtran al renderizar y en el servidor. Los mensajes, agenda, notificaciones, informes, permisos temporales y administración se consultan en vivo; no se guardan en esta caché. No se añade almacenamiento persistente de datos de negocio ni tokens en localStorage. La autenticación conserva sessionStorage y las validaciones de tiempo de la versión anterior. La caché de datos se vacía al recargar la página y cambiar de cuenta.
+
+Se eliminó la copia generada `netlify-public/` del ZIP, así como comentarios de código propio y directorios vacíos. Se conserva el código fuente, las migraciones privadas, las pruebas, la documentación, los wrappers de Maven y las licencias de terceros. Netlify regenera su directorio durante el build.
+
+### Seguridad y sesiones (JWT y OTP)
+
+Esta entrega integra el flujo de la Semana 15: JWT Bearer de Supabase validado por Spring Security; permisos de 5 minutos de un solo uso para publicar trabajos, solicitar ayudantes y editar publicaciones; acceso ADMIN de 15 minutos con nueva verificación OTP; OTP de 5 minutos con reenvío cada 2 minutos; inactividad de 30 minutos y tokens en sessionStorage de la pestaña. Los permisos de operación son credenciales opacas adicionales, no JWT. Se conservan PostgreSQL, categorías, perfiles multiespecialidad, solicitudes, chat, horarios, catálogo administrativo y reportes PDF/XLSX.
+
+**Si aún estás en v1.0.8:** ejecutar solo `sql/2026-11-29-sesion-v109.sql` tras respaldo; no repetir categorías ni cambiar Auth. Ver [guía v1.0.9](docs/SESION_V109.md).
+
+**Instalación desde una versión anterior sin seguridad temporal:** respaldar Supabase, ejecutar `sql/2026-11-28-horarios.sql` y `sql/2026-11-28-seguridad-temporal.sql` por separado y configurar Auth (JWT 900 s, OTP 300 s, reenvío 120 s). No repetir las categorías ya migradas. Luego ejecutar `guardar-credenciales.ps1` e `iniciar.ps1`. Consulta [la guía completa y pruebas](docs/SEGURIDAD_TEMPORAL.md).
+
+La integración real con Supabase y la compilación Maven de v1.0.10 deben comprobarse antes de desplegar. Las pruebas Node y las cinco pruebas aisladas de Chromium se ejecutaron correctamente en esta entrega.
 
 **Encuentra trabajo cerca de ti. Contrata a quien sabe hacerlo.**
 
@@ -102,6 +118,7 @@ ChambaCerca/
 │   ├── ChambaService.java        Reglas de publicaciones/perfil/agenda
 │   ├── CatalogRules.java         Catálogo y validaciones comunes
 │   ├── CatalogoPageController.java  Spring MVC + Thymeleaf
+│   ├── StaticCacheConfig.java    Caché HTTP solo para recursos estáticos
 │   ├── ChambaController.java / ReadController.java
 │   ├── AuthController.java / SecurityConfig.java / Identity.java
 │   ├── ClienteController.java / AyudanteController.java / PropuestasController.java
@@ -114,7 +131,7 @@ ChambaCerca/
 ├── src/test/                    Pruebas Java originales
 ├── sql/                         Migración incremental y consultas de diagnóstico
 ├── scripts/                     Comprobaciones y generación de Netlify
-├── netlify-public/               Copia sincronizada de recursos estáticos
+├── netlify-public/               Generado por el build; no incluido en el ZIP
 └── docs/                        Revisión TAF, pruebas y guía de exposición
 ```
 
@@ -191,7 +208,7 @@ Sustituye el valor por tu dominio real, no por el texto de ejemplo. Netlify publ
 
 ## 6. Verificación y evaluación
 
-Ejecuta con Node 20+:
+Ejecuta con Node 20.11+ (recomendado Node 22):
 
 ```powershell
 node scripts/check-integridad.mjs
@@ -199,6 +216,9 @@ node scripts/check-modo-dual.mjs
 node scripts/test-interfaz-modo.mjs
 node scripts/test-buzon-roles.mjs
 node scripts/test-categorias.mjs
+node scripts/test-cache.mjs
+node scripts/test-sesion-v109.mjs
+node scripts/test-solicitudes-sesion.mjs
 .\mvnw.cmd clean test
 ```
 
@@ -221,13 +241,13 @@ Se trata de una actualización incremental de ChambaCerca, no de un sistema nuev
 - Reportes en PDF paginado y Excel OOXML `.xlsx` con resumen, hojas por sección, encabezados fijos, autofiltros, filas alternadas y columnas ajustadas. Se eliminó la ruta CSV. Los textos de usuarios se exportan como texto, no fórmulas.
 - La prueba real con la instancia requiere las credenciales del equipo. Ver `docs/VERIFICACION.md`.
 
-## Actualización de cierre — recuperación, prioridad y sesiones
+## Recuperación, prioridad y sesiones
 
-Antes del primer arranque de esta versión, ejecutar en Supabase SQL Editor **`sql/2026-11-28-horarios.sql`** (una vez, tras realizar un respaldo). La migración añade `hora_requerida` opcional a `publicaciones` y `ayudantes` y reglas de vencimiento para nuevas publicaciones y postulaciones; no borra datos ni modifica categorías. Las solicitudes anteriores sin hora vencen al final del día de su fecha, en America/Lima.
+Si aún no aplicaste la migración de horarios, ejecutar en Supabase SQL Editor **`sql/2026-11-28-horarios.sql`** (una vez, tras realizar un respaldo). La migración añade `hora_requerida` opcional a `publicaciones` y `ayudantes` y reglas de vencimiento para nuevas publicaciones y postulaciones; no borra datos ni modifica categorías. Las solicitudes anteriores sin hora vencen al final del día de su fecha, en America/Lima.
 
 - Recuperación de contraseña: tarjeta de 480 px, igual que inicio de sesión, adaptable a móvil. Navegación privada oculta mientras se restablece la contraseña. Tras guardar o cancelar, se vuelve a iniciar sesión.
 - Ofertas y búsquedas de ayudantes: se muestran juntas, ordenadas primero por cercanía aproximada (GPS autorizado o distrito del perfil), después por fecha/hora de vencimiento. Sin ubicación conocida, por fecha y hora. Las solicitudes abiertas vencidas se excluyen de la búsqueda y se bloquean nuevas postulaciones en Spring y PostgreSQL. Las tarjetas visibles se revisan cada 15 segundos. El historial no se borra.
 - El catálogo, perfiles multiespecialidad, chat, agenda y reportes PDF/XLSX se mantienen. Las cuentas ADMIN ya no aparecen en gestión de usuarios ni se cuentan como usuarios normales en el resumen de esa pantalla. Los reportes históricos por rol no cambian.
-- Sesiones: Supabase Auth utiliza memoria (`persistSession: false`) y limpia la clave de autenticación local de la versión anterior. No se restaura el inicio de sesión al cerrar **ni al recargar** la página. Los tokens aún se renuevan durante una página activa. Las preferencias de modo pueden seguir en localStorage; no son credenciales. El inicio de sesión manual y el OTP administrativo se conservan. No se revocan automáticamente todos los tokens previamente emitidos por otros dispositivos; usar Salir para cerrar sesión de manera explícita.
+- Sesiones: Supabase Auth usa `sessionStorage` de la pestaña y limpia las antiguas claves de autenticación de localStorage. F5 recupera la sesión normal solo durante los primeros 30 minutos desde el login; luego solicita credenciales. La navegación interna no recarga el documento. La inactividad de 30 minutos cierra la sesión; ADMIN requiere OTP cada 15 minutos. Los navegadores pueden recuperar sessionStorage al restaurar pestañas cerradas; Salir revoca la sesión explícitamente. Las preferencias de modo pueden seguir en localStorage; no son credenciales. El inicio de sesión manual y el OTP administrativo se conservan. No se revocan automáticamente todos los tokens previamente emitidos por otros dispositivos; usar Salir para cerrar sesión de manera explícita.
 
-Ver `docs/VERIFICACION_CIERRE.md` para pruebas y limitaciones. Para actualizar Netlify se ha sincronizado el frontend estático sin modificar sus reglas de proxy.
+Ver `docs/VERIFICACION_CIERRE.md` para pruebas y limitaciones. Para actualizar Netlify, el build genera los recursos estáticos y conserva las reglas de proxy.

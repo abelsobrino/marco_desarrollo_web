@@ -4,8 +4,7 @@ let originalSupabaseRpc = null;
 function apiEnabled() { return springSessionAvailable && Boolean(window.CHAMBACERCA_CONFIG?.apiBaseUrl); }
 async function verifySpringSession() {
  if(!db || !user)return;
- // No degradar una sesión 401/403 a acceso directo a Supabase.
- // Un error de permisos debe impedir el acceso, no cambiar de proveedor.
+
  await loadAppRole();
 }
 async function apiRequest(path, { method = "GET", body, permit } = {}) {
@@ -13,7 +12,7 @@ async function apiRequest(path, { method = "GET", body, permit } = {}) {
   const config = window.CHAMBACERCA_CONFIG;
   let session = db ? (await db.auth.getSession()).data.session : null;
   if(session?.access_token && !['/api/auth/login','/api/auth/admin/verify','/api/auth/admin/resend','/api/auth/desbloquear','/api/registro-dni'].includes(path)){
-    // El servidor limita la edad del JWT a 15 min. Renovar antes de ese límite.
+
     let issued=0;try{const part=session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');issued=Number(JSON.parse(atob(part)).iat||0);}catch(_){}
     if(issued&&Date.now()/1000-issued>=870){const refreshed=await db.auth.refreshSession();if(refreshed.error)throw new Error('Tu sesión venció. Inicia sesión nuevamente.');session=refreshed.data.session;}
   }
@@ -29,9 +28,10 @@ async function apiRequest(path, { method = "GET", body, permit } = {}) {
   let response;
   try {
     response = await fetch(config.apiBaseUrl.replace(/\/$/, "") + path, {
-      method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+      method, headers, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body)
     });
   } catch (_) { throw new Error("No se pudo conectar con Spring Boot. Comprueba que está ejecutándose en el puerto 8080."); }
+  if (response.ok && method !== "GET" && !/^\/api\/(auth|sesion|permisos)(\/|$)/.test(path)) invalidateReadCache();
   if (response.status === 204) return null;
   const kind = response.headers.get('content-type') || '';
   if (response.ok && !kind.includes('json') && path.startsWith('/api/')) {
@@ -45,7 +45,7 @@ async function apiRequest(path, { method = "GET", body, permit } = {}) {
       const newToken = refreshed.data?.session?.access_token;
       if (newToken && newToken !== session?.access_token) {
         const retried = await fetch(config.apiBaseUrl.replace(/\/$/, '') + path, {
-          method, headers: { ...headers, Authorization: `Bearer ${newToken}` }
+          method, cache: "no-store", headers: { ...headers, Authorization: `Bearer ${newToken}` }
         });
         if (retried.ok) return retried.status === 204 ? null : retried.json();
       }

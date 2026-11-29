@@ -52,7 +52,6 @@ class AdminReportsPdfTests {
   var section=new AdminReportService.ReportSection("trabajos","Trabajos","Detalle",columns,List.of(row),1,false);
   var sample=new AdminReportService.ReportResult("Reporte - Trabajos","", "2026-11-12 17:00 PET",Map.of(),Map.of(),List.of(),List.of(),List.of(section),List.of(),false);
   var content=new String(AdminPdfWriter.generate(sample),StandardCharsets.ISO_8859_1);
-  // Al menos portada + tres bloques de columnas para la tabla ancha.
   assertTrue(content.contains("/Count 4") || content.contains("/Count 5") || content.contains("/Count 6"));
  }
 

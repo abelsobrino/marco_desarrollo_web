@@ -110,7 +110,6 @@ class AdminController {
    """);
  }
  private void catalogLock(){
-  // Serializar modificaciones de catálogo, incluida la asignación de IDs sin secuencia de categorías.
   jdbc.execute("lock table public.categorias_oficio in share row exclusive mode");
   jdbc.execute("lock table public.oficios in share row exclusive mode");
  }

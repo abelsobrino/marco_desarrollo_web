@@ -10,6 +10,5 @@ final class JobDeadline {
  static void requireFuture(LocalDate date,LocalTime time){
   if(expired(date,time,LocalDateTime.now(LIMA)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"La fecha u hora de la solicitud ya pasó");
  }
- // Sin hora, permanece disponible hasta el final de la fecha (hora de Lima).
  static final String OPEN_SQL="(fecha > (now() at time zone 'America/Lima')::date or (fecha = (now() at time zone 'America/Lima')::date and (hora_requerida is null or hora_requerida > (now() at time zone 'America/Lima')::time)))";
 }

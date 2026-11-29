@@ -41,4 +41,7 @@ netlify-public/
 
 .env.production
 
+# Migraciones privadas de la instalación del equipo
+/sql/
+
 /sql/

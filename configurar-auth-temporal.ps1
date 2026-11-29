@@ -1,5 +1,3 @@
-# Ejecutar SOLO en tu equipo, si no encuentras estos controles en el Dashboard.
-# Requiere un token de administración de Supabase con permisos auth_config_write y project_admin_write.
 $ErrorActionPreference = 'Stop'
 $project = Read-Host 'Project ref de Supabase (solo identificador, no URL)'
 if ($project -notmatch '^[a-z0-9]{20}$') { throw 'Identificador de proyecto no válido.' }

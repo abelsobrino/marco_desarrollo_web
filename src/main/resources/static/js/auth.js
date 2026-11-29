@@ -61,7 +61,7 @@ onSubmit("#login", async (f, form) => {
     email:String(f.get('email')).trim(),password:String(f.get('password'))
   }});
   if (tokens.requires_admin_otp) {
-    // El servidor NO devolvió un token ADMIN: el segundo factor es obligatorio.
+
     const previous=(await db.auth.getSession()).data.session;
     if (previous) await checked(db.auth.signOut());
     user=null;appRole=null;syncUser();
@@ -78,7 +78,7 @@ onSubmit("#login", async (f, form) => {
   syncUser();
   form.reset();
   notice('¡Bienvenido!');
-  if(appRole==='ADMIN')await view('admin');
+  if(appRole==='ADMIN')await view('admin',{historyMode:'replace'});
   else {
     await loadSessionProfile();
     await chooseMode(initialMode());
@@ -123,7 +123,7 @@ $("#salir").addEventListener("click", () =>
     $("#mensajes").replaceChildren();
     $("#misPublicaciones").replaceChildren();
     $("#misPostulaciones").replaceChildren();
-    await view("acceso");
+    await view("acceso",{historyMode:"replace"});
     notice("Sesión cerrada.");
   }),
 );
@@ -150,7 +150,7 @@ onSubmit('#verificarRegistro',async(f,form)=>{
   pendingVerificationEmail='';sessionStorage.removeItem('chamba_pending_email');clearOtp('registro');
   form.reset();
   await verifySpringSession();syncUser();
-  if(appRole==='ADMIN')await view('admin');
+  if(appRole==='ADMIN')await view('admin',{historyMode:'replace'});
   else {await loadSessionProfile();await chooseMode(initialMode());}
   notice('Correo confirmado. Cuenta activa.');
 });
@@ -190,15 +190,15 @@ onSubmit("#nuevaPassword", async (f, form) => {
   recoverySession=false;
   notice("Contraseña actualizada. Inicia sesión con tu nueva contraseña.");
   user=null;appRole=null;syncUser();
-  await view("acceso");
+  await view("acceso",{historyMode:"replace"});
 });
 
 $('#cancelarRecuperacion').onclick=()=>run(async()=>{
   if(user)await checked(db.auth.signOut());
   recoverySession=false;user=null;appRole=null;syncUser();
-  $('#nuevaPassword').reset();await view('acceso');
+  $('#nuevaPassword').reset();await view('acceso',{historyMode:'replace'});
 });
-// Verificación ADMIN: el código se valida en Spring Boot, no sólo en JavaScript.
+
 onSubmit('#validarAdminOtp', async (f, form) => {
   if (!pendingAdminChallenge || Date.now() >= pendingAdminChallenge.expiresAt) {
     throw new Error('El código ha caducado. Pulsa Reenviar código.');
@@ -218,12 +218,12 @@ onSubmit('#validarAdminOtp', async (f, form) => {
   }
   clearAdminChallenge();
   form.reset();syncUser();
-  await view('admin');
+  await view('admin',{historyMode:'replace'});
   notice('Código confirmado. Acceso de administrador autorizado.');
 });
 $('#adminOtpCancelar').addEventListener('click',()=>run(async()=>{
   clearAdminChallenge();
   if(user)await checked(db.auth.signOut({scope:'local'}));
   clearSecurityTime();user=null;appRole=null;syncUser();
-  await view('acceso');
+  await view('acceso',{historyMode:'replace'});
 }));

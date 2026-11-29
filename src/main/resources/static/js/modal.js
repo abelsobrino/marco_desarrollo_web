@@ -29,7 +29,6 @@ $("#accionForm").addEventListener("submit", async (e) => {
   }
 });
 
-// A single delegated listener works for cards rebuilt by search, activity or detail views.
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-job-preview]');if(!button)return;
  const content=button.closest('.job-card')?.querySelector('template.job-preview-content');

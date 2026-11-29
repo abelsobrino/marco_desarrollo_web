@@ -1,5 +1,5 @@
 "use strict";
-// Informes administrativos: configuración personalizable, tablas reales y exportación autenticada.
+
 let adminReportCatalogue = null;
 let adminReportLoading = null;
 const adminReportPresets = {
@@ -183,7 +183,7 @@ async function adminReportDownload(extension){
   notice(extension==='pdf'?'PDF generado. Ábrelo para revisarlo o imprimirlo.':'Excel (.xlsx) descargado con hojas organizadas.');
 }
 async function adminReportOpenPrint(){
-  // La ventana debe abrirse dentro del clic del usuario para que el navegador no bloquee el PDF.
+
   const tab=window.open('about:blank','_blank');
   if(!tab)throw new Error('Permite ventanas emergentes de esta página para abrir el PDF e imprimirlo.');
   try{

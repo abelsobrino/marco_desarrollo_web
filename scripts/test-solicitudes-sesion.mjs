@@ -12,10 +12,10 @@ assert.equal(vm.runInContext('ordenarSolicitudes(rows).map(r=>r.id).join(",")',c
 assert.equal(vm.runInContext('solicitudVencida(rows[2],Date.parse("2026-12-02T14:00:00Z"))',ctx),true);
 assert.equal(vm.runInContext('solicitudVencida(rows[3],Date.parse("2026-12-02T23:59:00Z"))',ctx),false);
 assert.equal(vm.runInContext('solicitudVencida(rows[3],Date.parse("2026-12-03T05:00:00Z"))',ctx),true);
-assert.match(read(base+'js/app.js'),/persistSession: false/);
+assert.match(read(base+'js/app.js'),/storage: tabAuthStorage\(\).*persistSession: true/);
 assert.match(read(base+'js/app.js'),/localStorage.removeItem\(authKey \+ suffix\)/);
 assert.match(read(base+'vistas/recuperacion.html'),/class="view auth-view"/);
 assert.match(read(base+'vistas/recuperacion.html'),/class="auth-card"/);
 assert.match(read(base+'js/admin.js'),/users.filter\(u=>u.rol!=='ADMIN'\)/);
 assert.match(read('src/main/java/pe/edu/utp/chambacerca/AdminController.java'),/where r.rol<>'ADMIN' and \(/);
-console.log('PASS: distancia antes de fecha/hora, vencimiento Lima, opción sin hora, memoria de sesión y exclusión administrativa (lógica y comprobaciones estáticas).');
+console.log('PASS: distancia antes de fecha/hora, vencimiento Lima, opción sin hora, sesión de pestaña y exclusión administrativa (lógica y comprobaciones estáticas).');

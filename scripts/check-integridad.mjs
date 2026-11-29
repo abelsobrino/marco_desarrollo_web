@@ -22,7 +22,6 @@ assert.match(views, /"admin-otp"/);
 const otpHTML=read('src/main/resources/static/vistas/admin-otp.html');
 for(const id of ['adminOtp','validarAdminOtp','adminOtpEmail','adminOtpCodigo','adminOtpCancelar'])
   assert.ok(otpHTML.includes(`id="${id}"`),`Falta el elemento ${id}`);
-// Informes: controles, rutas protegidas, motor de PDF local (sin CDNs).
 const reportsHTML=read('src/main/resources/static/vistas/admin.html');
 const reportJS=read('src/main/resources/static/js/admin-reportes.js');
 const reportAPI=read('src/main/java/pe/edu/utp/chambacerca/AdminReportsController.java');
@@ -46,7 +45,6 @@ if(existsSync(join(root,'sql/2026-11-12-admin-login-otp.sql')))assert.match(read
 else console.warn('OMITIDO: SQL histórico de OTP no incluido en ZIP original. Verificar en Supabase.');
 for(const entry of readdirSync(join(resource,'js')).filter(x=>x.endsWith('.js'))) {
   const script = readFileSync(join(resource,'js',entry),'utf8');
-  // Todas las páginas y scripts existen y pueden analizarse como JS por separado.
   new vm.Script(script,{filename:entry});
 }
 console.log('Comprobaciones estáticas correctas: API local/Netlify, pantalla OTP y archivos de seguridad.');

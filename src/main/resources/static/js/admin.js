@@ -116,12 +116,15 @@ function renderAdminTemplates(){
   `<button data-admin-template="${p.id}">Editar mensaje</button>`,adminBadge(p.activa?'Activa':'Inactiva',!p.activa))).join('');
  document.querySelectorAll('[data-admin-template]').forEach(b=>b.onclick=()=>openTemplateEditor(adminTemplates.find(x=>x.id===Number(b.dataset.adminTemplate))));
 }
-document.querySelectorAll('[data-admin-tab]').forEach(b=>b.addEventListener('click',()=>{
- document.querySelectorAll('[data-admin-tab]').forEach(x=>x.classList.toggle('active',x===b));
- const tab=b.dataset.adminTab;
+function selectAdminTab(tab,record=true){
+ if(!['usuarios','oficios','solicitudes','plantillas','reportes'].includes(tab))return;
+ adminRouteTab=tab;
+ document.querySelectorAll('[data-admin-tab]').forEach(x=>x.classList.toggle('active',x.dataset.adminTab===tab));
+ if(record&&activeView==='admin')recordNavigation('admin');
  if(tab==='reportes' && typeof adminReportEnsure === 'function') adminReportEnsure().catch(e=>notice(e.message));
  ['usuarios','oficios','solicitudes','plantillas','reportes'].forEach(x=>document.getElementById('admin'+x.charAt(0).toUpperCase()+x.slice(1)).hidden=x!==tab);
-}));
+}
+document.querySelectorAll('[data-admin-tab]').forEach(b=>b.addEventListener('click',()=>selectAdminTab(b.dataset.adminTab)));
 $('#adminActualizar').onclick=()=>run(loadAdmin,$('#adminActualizar'));
 $('#adminBuscarUsuario').oninput=renderAdminUsers;
 $('#adminCrearCategoria').onclick=()=>openCategoryEditor(null);

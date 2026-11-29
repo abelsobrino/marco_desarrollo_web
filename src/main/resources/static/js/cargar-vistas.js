@@ -24,6 +24,7 @@ const scriptsAplicacion = [
   "js/core.js",
   "js/api.js",
   "js/categorias.js",
+  "js/sesion-pestana.js",
   "js/security-time.js",
   "js/navegacion.js",
   "js/auth.js",
@@ -40,7 +41,7 @@ const scriptsAplicacion = [
 ];
 
 async function cargarVista(nombre) {
-  const respuesta = await fetch(`vistas/${nombre}.html`);
+  const respuesta = await fetch(`vistas/${nombre}.html?v=1.0.10`);
 
   if (!respuesta.ok) {
     throw new Error(`No se pudo cargar vistas/${nombre}.html`);
@@ -52,7 +53,8 @@ async function cargarVista(nombre) {
 function cargarScript(src) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
-    script.src = src;
+    script.async = false;
+    script.src = `${src}?v=1.0.10`;
     script.onload = resolve;
     script.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
     document.body.appendChild(script);
@@ -66,9 +68,7 @@ async function iniciarInterfaz() {
     const contenido = await Promise.all(vistas.map(cargarVista));
     root.innerHTML = contenido.join("");
 
-    for (const src of scriptsAplicacion) {
-      await cargarScript(src);
-    }
+    await Promise.all(scriptsAplicacion.map(cargarScript));
   } catch (error) {
     root.innerHTML = `
       <article class="panel">

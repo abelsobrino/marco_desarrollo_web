@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.*;
 
-/** Generador PDF autocontenido: sin CDNs ni dependencias adicionales. PDF multipágina con tablas completas. */
 final class AdminPdfWriter {
  private static final int PAGE_W=842,PAGE_H=595;
  private static final float LEFT=35,RIGHT=807,BOTTOM=48,TOP=503;
@@ -32,7 +31,6 @@ final class AdminPdfWriter {
   return input.isEmpty()?"—":input.replaceAll("[\\p{Cntrl}]"," ");
  }
  private static String pdfString(String str){
-  // WinAnsiEncoding supports accents/ñ; substitute glyphs not representable by Helvetica.
   String normalized=str.replace('→','>').replace('•','-').replace('≤','<').replace('≥','>')
     .replace(' ',' ').replace('—','-').replace('✓','V').replace('✗','X');
   var b=PDF_CHARSET.encode(normalized);
@@ -142,8 +140,6 @@ final class AdminPdfWriter {
    }
   }
  }
- // Al imprimir muchas columnas, las distribuimos en páginas horizontales separadas.
- // La primera columna identificadora se repite en cada bloque para facilitar la lectura.
  private static List<List<AdminReportService.Column>> columnGroups(List<AdminReportService.Column> cols){
   if(cols.size()<=5)return List.of(cols);
   int groups=(int)Math.ceil((cols.size()-1)/4.0);
@@ -158,7 +154,6 @@ final class AdminPdfWriter {
   return parts;
  }
  private static int cellChars(float width,float fontSize){
-  // Cálculo conservador (1em por carácter) para evitar que palabras largas se desborden.
   return Math.max(3,(int)Math.floor((width-14)/(fontSize*1.0f)));
  }
  private void writeSection(AdminReportService.ReportSection section){

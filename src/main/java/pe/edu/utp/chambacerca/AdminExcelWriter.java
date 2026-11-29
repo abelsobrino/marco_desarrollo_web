@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.zip.*;
 
-/** OOXML (.xlsx) real, sin dependencias adicionales. Texto siempre como inlineStr, nunca como fórmula. */
 final class AdminExcelWriter {
  private AdminExcelWriter() {}
  private static final String NS="http://schemas.openxmlformats.org/spreadsheetml/2006/main";

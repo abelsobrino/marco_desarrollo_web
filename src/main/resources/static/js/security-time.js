@@ -1,5 +1,5 @@
 "use strict";
-// Los contadores son informativos. La API / permisos y Supabase validan los tiempos reales.
+
 const permitState = new Map();
 let adminDeadline=0, adminLocked=false, adminLockBusy=false, lastHumanActivity=Date.now();
 const timeText=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;};
@@ -30,7 +30,7 @@ function renderPermit(scope,clock,renew,submit){
  if(renew&&!renew.dataset.busy){renew.hidden=left>0;renew.disabled=false;}
  if(submit&&!submit.dataset.busy)submit.disabled=left<=0;
 }
-async function startAdminClock(){const data=await apiRequest('/api/auth/admin/status');adminDeadline=Date.now()+Number(data.remaining_seconds)*1000;adminLocked=false;lastHumanActivity=Date.now();updateSecurityClocks();}
+async function startAdminClock(){const data=await apiRequest('/api/auth/admin/status');adminDeadline=Date.now()+Number(data.remaining_seconds)*1000;adminLocked=false;if(Number(data.remaining_seconds)<=0){await lockAdmin();return;}updateSecurityClocks();}
 async function lockAdmin(){
  if(adminLockBusy||adminLocked||appRole!=='ADMIN'||!user)return;
  adminLockBusy=true;adminLocked=true;adminDeadline=0;
@@ -41,7 +41,7 @@ async function lockAdmin(){
   $('#adminOtpRenew').hidden=false;$('#validarAdminOtp').hidden=true;$('#adminOtpResend').hidden=true;$('#adminOtpTime').hidden=true;
   $('#adminOtpHeading').textContent='Renueva tu acceso administrativo';
   await view('adminOtp');
-  notice('Terminó el acceso de 10 minutos. Verifica otro código para continuar.',true);
+  notice('Terminó el acceso de 15 minutos. Verifica otro código para continuar.',true);
  }finally{adminLockBusy=false;}
 }
 function setAdminChallenge(data,email){
@@ -52,15 +52,15 @@ function setAdminChallenge(data,email){
 function clearSecurityTime(){permitState.clear();adminDeadline=0;adminLocked=false;lastHumanActivity=Date.now();lastHeartbeat=0;}
 let idleClosing=false, heartbeatBusy=false, lastHeartbeat=0;
 async function sendActivity(){
- if(!user||recoverySession||!appRole||heartbeatBusy||lastHumanActivity<=lastHeartbeat||Date.now()-lastHumanActivity>=1200000)return;
+ if(!user||recoverySession||!appRole||heartbeatBusy||lastHumanActivity<=lastHeartbeat||Date.now()-lastHumanActivity>=1800000)return;
  heartbeatBusy=true;const sentActivity=lastHumanActivity;
  try{await apiRequest('/api/sesion/actividad',{method:'POST',body:{}});lastHeartbeat=sentActivity;}
  catch(e){if(e.status===401)await db.auth.signOut({scope:'local'});}
  finally{heartbeatBusy=false;}
 }
 setInterval(()=>void sendActivity(),30000);
-async function enforceIdle(){if(!user||idleClosing||Date.now()-lastHumanActivity<1200000)return;idleClosing=true;try{await db.auth.signOut({scope:'local'});}finally{clearSecurityTime();idleClosing=false;notice('Sesión cerrada por 20 minutos de inactividad.',true);}}
-for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,()=>{if(!user)return;if(Date.now()-lastHumanActivity>=1200000){void enforceIdle();return;}lastHumanActivity=Date.now();},{passive:true});
+async function enforceIdle(){if(!user||idleClosing||Date.now()-lastHumanActivity<1800000)return;idleClosing=true;try{await db.auth.signOut({scope:'local'});}finally{clearSecurityTime();idleClosing=false;notice('Sesión cerrada por 30 minutos de inactividad.',true);}}
+for(const event of ['pointerdown','keydown','touchstart','scroll'])document.addEventListener(event,()=>{if(!user)return;if(Date.now()-lastHumanActivity>=1800000){void enforceIdle();return;}lastHumanActivity=Date.now();if(typeof tabRememberActivity==='function')tabRememberActivity(lastHumanActivity);},{passive:true});
 function updateSecurityClocks(){
  if(activeView==='publicar')renderPermit(permitScope(),$('#publishPermitClock'),$('#renewPublishPermit'),$('#botonPublicar'));
  if($('#formDialog')?.open&&$('#editPermitClock'))renderPermit('editar',$('#editPermitClock'),$('#renewEditPermit'),$('#accionForm button.primary'));
@@ -68,7 +68,7 @@ function updateSecurityClocks(){
  if(activeView==='codigoRecuperacion')otpRender('recuperacion',pendingRecoveryEmail,'verificarRecuperacion','reenviarRecuperacion','recoveryOtpClock');
  if(activeView==='adminOtp'&&pendingAdminChallenge)otpRender('admin',pendingAdminChallenge.email,'validarAdminOtp','adminOtpResend','adminOtpClock',pendingAdminChallenge.sent);
  if(appRole==='ADMIN'&&adminDeadline){showClock($('#adminSessionClock'),adminDeadline-Date.now());if(Date.now()>=adminDeadline)void lockAdmin();}
- if(user&&Date.now()-lastHumanActivity>=1200000)void enforceIdle();
+ if(user&&Date.now()-lastHumanActivity>=1800000)void enforceIdle();
 }
 setInterval(updateSecurityClocks,300);
 document.addEventListener('visibilitychange',updateSecurityClocks);

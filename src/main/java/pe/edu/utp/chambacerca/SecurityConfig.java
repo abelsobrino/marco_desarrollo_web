@@ -41,8 +41,6 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 
 @Configuration @EnableWebSecurity
 public class SecurityConfig {
- // Supabase Auth es el proveedor de contraseñas; BCrypt es su algoritmo de hash.
- // El PasswordEncoder queda disponible para credenciales locales futuras, sin duplicar hashes.
  @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
  @Bean @Order(1)
  SecurityFilterChain publicFilterChain(HttpSecurity http) throws Exception {
@@ -58,7 +56,7 @@ public class SecurityConfig {
     .requestMatchers(HttpMethod.OPTIONS,"/**").permitAll()
     .requestMatchers("/api/auth/admin/renew","/api/auth/admin/status").hasAnyRole("ADMIN","ADMIN_REAUTH")
     .requestMatchers("/api/permisos/**").hasAnyRole("CLIENTE","TRABAJADOR")
-    .requestMatchers("/api/sesion/actividad").hasAnyRole("CLIENTE","TRABAJADOR","ADMIN","ADMIN_REAUTH")
+    .requestMatchers("/api/sesion/actividad","/api/sesion/restaurar","/api/cuenta/rol").hasAnyRole("CLIENTE","TRABAJADOR","ADMIN","ADMIN_REAUTH")
     .requestMatchers("/admin/**","/api/admin/**").hasRole("ADMIN")
     .requestMatchers("/cliente/**","/contratador/**","/api/cliente/**").hasRole("CLIENTE")
     .requestMatchers("/trabajador/**","/api/trabajador/**").hasRole("TRABAJADOR")
@@ -85,15 +83,14 @@ public class SecurityConfig {
    UUID activitySid;
    try { activitySid=UUID.fromString(jwt.getClaimAsString("session_id")); }
    catch(Exception ex){throw new BadCredentialsException("Sesión inválida");}
-   // La actividad de fondo no extiende el acceso: solo /api/sesion/actividad lo hace.
    jdbc.update("""
     INSERT INTO public.cc_session_activity(session_id,usuario_id,last_activity)
-    SELECT id,user_id,created_at FROM auth.sessions WHERE id=? AND user_id=? AND created_at>clock_timestamp()-interval '20 minutes'
+    SELECT id,user_id,created_at FROM auth.sessions WHERE id=? AND user_id=? AND created_at>clock_timestamp()-interval '30 minutes'
     ON CONFLICT(session_id) DO NOTHING
     """,activitySid,userId);
    Boolean activeSession=jdbc.queryForObject("""
     SELECT EXISTS(SELECT 1 FROM public.cc_session_activity a JOIN auth.sessions s ON s.id=a.session_id
-      WHERE a.session_id=? AND a.usuario_id=? AND s.user_id=? AND a.last_activity+interval '20 minutes'>clock_timestamp())
+      WHERE a.session_id=? AND a.usuario_id=? AND s.user_id=? AND a.last_activity+interval '30 minutes'>clock_timestamp())
     """,Boolean.class,activitySid,userId,userId);
    if(!Boolean.TRUE.equals(activeSession))throw new BadCredentialsException("Sesión vencida por inactividad");
    String role=(String)matches.get(0)[0];
@@ -110,11 +107,9 @@ public class SecurityConfig {
       WHERE a.session_id=? AND a.usuario_id=? AND s.user_id=?)
       """,Boolean.class,uuid,userId,userId);
     if(!Boolean.TRUE.equals(verified))throw new BadCredentialsException("Segundo factor requerido");
-    Boolean fresh=jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM public.admin_verified_sessions WHERE session_id=? AND usuario_id=? AND verificado_en+interval '10 minutes'>clock_timestamp())",Boolean.class,uuid,userId);
+    Boolean fresh=jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM public.admin_verified_sessions WHERE session_id=? AND usuario_id=? AND verificado_en+interval '15 minutes'>clock_timestamp())",Boolean.class,uuid,userId);
     if(!Boolean.TRUE.equals(fresh))return java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN_REAUTH"));
    }
-   // Rol ADMIN estricto y exclusivo. Las cuentas de usuarios comunes obtienen
-   // las dos capacidades; el modo visible se selecciona desde el frontend.
    if("ADMIN".equals(role)) return java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN"));
    return java.util.List.of(new SimpleGrantedAuthority("ROLE_CLIENTE"),
                             new SimpleGrantedAuthority("ROLE_TRABAJADOR"));

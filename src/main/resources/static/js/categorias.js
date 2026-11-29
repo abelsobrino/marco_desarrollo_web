@@ -42,7 +42,7 @@ function configureCategory(form, selectedId=null){
   opt.textContent=filter?'Todas las especialidades':id?'Solo categoría general':'Primero elige una categoría';
   trade.append(opt);
   for(const o of uniqueChildren){const item=document.createElement('option');item.value=String(o.id);item.textContent=o.especialidad||o.nombre;trade.append(item);}
-  // Preserve the historic oficio ID when editing an existing publication.
+
   const historic=keep!=null?tradeById(keep):null;
   if(historic&&Number(historic.categoria_id)===id&&!historic.es_general&&historic.activo!==false&&![...trade.options].some(o=>o.value===String(keep))){
    const item=document.createElement('option');item.value=String(historic.id);item.textContent=(historic.especialidad||historic.nombre)+' (actual)';trade.append(item);
