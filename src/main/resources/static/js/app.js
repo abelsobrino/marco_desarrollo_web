@@ -26,7 +26,6 @@ async function start() {
   db = window.supabase.createClient(config.supabaseUrl, config.supabaseKey, {
     auth: { storage: tabAuthStorage(), storageKey: authKey, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
   });
-  installSpringRpc();
   db.auth.onAuthStateChange((event, session) => {
     if (event === "PASSWORD_RECOVERY") { recoverySession = true; appRole = null; }
     if (event === "SIGNED_OUT") { tabSessionClear(authKey); clearSecurityTime(); recoverySession = false; appRole = null; profile = null; userSkills = []; window.userCoords = null; }
@@ -55,23 +54,15 @@ async function start() {
   if(!user && previousMeta && !hadTab)notice('Tu sesión anterior venció. Inicia sesión nuevamente.',true);
   syncUser();
   async function loadCatalog(name, endpoint) {
-    if (apiEnabled()) {
-      try {
-        const rows = await apiRequest(endpoint);
-        if (Array.isArray(rows) && rows.length > 0 && rows.every(row => row && row.id != null && row.nombre)) return rows;
-      } catch (error) {
-        console.warn(`Catálogo ${name}: Spring no respondió correctamente; consultando Supabase.`, error);
-      }
-    }
-    const result = await db.from(name).select("*").order("nombre");
-    if (result.error) throw new Error(`No se pudo cargar ${name}: ${result.error.message}`);
-    return result.data || [];
+    const rows=await apiRequest(endpoint);
+    if(!Array.isArray(rows))throw new Error(`No se pudo cargar ${name}`);
+    return rows;
   }
   const [districts, skills] = await Promise.all([
     loadCatalog("distritos", "/api/catalogos/distritos"),
     typeof cachedRead === "function" ? cachedRead("catalog:oficios", 60000, () => apiRequest("/api/catalogos/oficios")) : apiRequest("/api/catalogos/oficios"),
   ]);
-  if(!Array.isArray(skills)||!skills.length||!skills.every(o=>o.categoria_id!=null))throw new Error("Catálogo no migrado. Ejecuta sql/2026-11-28-categorias.sql en Supabase.");
+  if(!Array.isArray(skills)||!skills.length||!skills.every(o=>o.categoria_id!=null))throw new Error("Catálogo no migrado. Comprueba los requisitos del README en Supabase.");
   catalogs = { distritos: districts, oficios: skills };
   document
     .querySelectorAll("select[name=distrito],select[name=distrito_id]")

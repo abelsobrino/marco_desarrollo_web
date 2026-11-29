@@ -18,12 +18,13 @@ $("#cerrarDialog").onclick = () => $("#formDialog").close();
 $("#accionForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const button = e.submitter;
+  if(!button||button.dataset.busy==="1")return;
   button.disabled = true; button.dataset.busy="1";
   try {
     await modalAction(new FormData(e.target));
     $("#formDialog").close();
   } catch (error) {
-    $("#dialogError").textContent = errorText(error);
+    if(error?.name!=="AbortError")$("#dialogError").textContent = errorText(error);
   } finally {
     delete button.dataset.busy;button.disabled = false;if(typeof updateSecurityClocks==='function')updateSecurityClocks();
   }

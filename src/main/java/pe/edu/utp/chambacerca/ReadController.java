@@ -13,8 +13,8 @@ class ReadController {
  @GetMapping("/api/catalogos/oficios") List<Map<String,Object>> trades(){return CatalogRules.trades(jdbc,false);}
  @GetMapping("/api/perfiles/{id}/publico") Map<String,Object> profile(@PathVariable UUID id){
   Perfil p=perfiles.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-  if(!p.ofreceServicios)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-  return Map.of("id",p.id,"nombre",p.nombre,"presentacion",p.presentacion,"ofrece_servicios",p.ofreceServicios);
+  if(!p.ofreceServicios || !Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from public.app_user_roles where usuario_id=? and activo and rol<>'ADMIN')",Boolean.class,id)))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+  Map<String,Object> m=new LinkedHashMap<>();m.put("id",p.id);m.put("nombre",p.nombre);m.put("presentacion",p.presentacion);m.put("ofrece_servicios",p.ofreceServicios);return m;
  }
  @GetMapping("/api/perfiles/me") Map<String,Object> me(JwtAuthenticationToken token){
   Perfil p=perfiles.findById(identity.current(token)).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Perfil no encontrado"));

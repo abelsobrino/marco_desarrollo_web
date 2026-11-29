@@ -23,7 +23,7 @@ record PublicacionRequest(
  @Size(max=3) List<@Size(max=250) String> imagen_paths
 ){}
 record ExternoRequest(
- @NotBlank @Size(min=5,max=120) String titulo,
+ @NotBlank @Size(max=120) String titulo,
  @NotNull LocalDate fecha,
  @NotNull LocalTime hora_inicio,
  @NotNull LocalTime hora_fin,

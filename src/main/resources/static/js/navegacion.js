@@ -27,7 +27,7 @@ async function restoreNavigation(route){
   else if(['perfilPublico','detalle','chat'].includes(route.id))await view(user?'panel':'explorar');
   else if(route.id==='adminOtp'&&!pendingAdminChallenge)await view(user&&appRole==='ADMIN'?'admin':'acceso');
   else {await view(route.id);if(activeView==='admin'&&route.tab)selectAdminTab(route.tab,false);}
- }catch(error){await view(user&&appRole!=='ADMIN'?'explorar':user?'admin':'acceso');notice(errorText(error),true);}
+ }catch(error){if(error?.name==="AbortError")return;await view(user&&appRole!=='ADMIN'?'explorar':user?'admin':'acceso');notice(errorText(error),true);}
  finally{restoringNavigation=false;recordNavigation(activeView,'replace');}
 }
 window.addEventListener('popstate',event=>{if(db)void run(()=>restoreNavigation(event.state?.ccRoute));});
@@ -131,9 +131,11 @@ function syncUser() {
     $("#verTrabajos").classList.remove("primary");
   }
   if (sessionOwner !== (user?.id || null)) {
+    abortSessionRequests();
     if (typeof invalidateReadCache === "function") invalidateReadCache();
     searchGeneration++;
-    $("resultados")?.replaceChildren();
+    $("#resultados")?.replaceChildren();
+    directInboxRows=[];conversation=null;clearInterval(chatTimer);chatTimer=null;
     clearInterval(inboxTimer);
     stopNotifications();
     inboxRows = [];

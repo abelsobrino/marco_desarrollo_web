@@ -166,6 +166,7 @@ async function run(fn, button) {
     }
     await fn();
   } catch (e) {
+    if(e?.name==="AbortError")return;
     notice(errorText(e), true);
     const form = button?.closest("form");
     if (form) {

@@ -12,18 +12,13 @@ async function openWorkerProfile(id) {
   requireDB();
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("Perfil inválido.");
   perfilPublicoOrigen = activeView === "perfilPublico" ? perfilPublicoOrigen : activeView;
-  const [perfilResp, skillsResp] = await cachedRead(["worker-profile", id], 30000, async () => {
-    const results = await Promise.all([
-    db.from("perfiles").select("id,nombre,presentacion,distrito_id,foto_path,ofrece_servicios").eq("id", id).single(),
-    db.from("perfil_oficios").select("oficio_id,experiencia").eq("perfil_id", id),
-  ]);
-    if (results.some(r => r.error)) throw new Error("No se pudo consultar el perfil del trabajador.");
-    return results;
+  const own=user?.id===id;
+  const p=await cachedRead(['worker-profile',id],30000,async()=>{
+    if(!own)return apiRequest(`/api/explorar/trabajadores/${id}`);
+    const [me,especialidades]=await Promise.all([apiRequest('/api/perfiles/me'),apiRequest('/api/perfiles/me/oficios')]);
+    return {...me,especialidades};
   });
-  if (perfilResp.error || !perfilResp.data) throw new Error("No se pudo consultar el perfil del trabajador.");
-  const p = perfilResp.data;
-  if (!p.ofrece_servicios && user?.id !== id) throw new Error("Este perfil no ofrece servicios actualmente.");
-  if (skillsResp.error) throw new Error("No fue posible consultar los oficios del trabajador.");
+  const skillsResp={data:p.especialidades||[]};
   perfilPublicoConsultado = id;
   const foto = p.foto_path ? db.storage.from("avatares").getPublicUrl(p.foto_path).data.publicUrl : "";
   const distrito = nameOf("distritos", p.distrito_id) || "Distrito no especificado";
@@ -44,7 +39,7 @@ async function openWorkerProfile(id) {
   if (document.getElementById("contactarDesdePerfil")) {
     $("#contactarDesdePerfil").onclick = () => run(async () => {
       if (!user) { await view("acceso"); notice("Inicia sesión para contactar al trabajador."); return; }
-      const idConv = await checked(db.rpc("iniciar_conversacion_directa", { p_destinatario: id }));
+      const idConv = await checked(businessRpc("iniciar_conversacion_directa", { p_destinatario: id }));
       await openConversation("direct:" + idConv);
     }, $("#contactarDesdePerfil"));
   }
@@ -52,11 +47,11 @@ async function openWorkerProfile(id) {
   $("#perfilPublicoEstado").textContent = "";
   $("#perfilPublicoResenas").replaceChildren();
   await view("perfilPublico");
-  const {data, error} = apiEnabled() ? {data:await cachedRead(["reviews", id], 30000, () => apiRequest(`/api/resenas/${id}`)),error:null} : await db.rpc("resenas_publicas_trabajador", {p_trabajador:id});
+  const {data, error} = await cachedRead(["reviews", id], 30000, () => apiRequest(own?"/api/perfiles/me/resenas":`/api/resenas/${id}`)).then(data=>({data,error:null})).catch(error=>({data:null,error}));
   if (perfilPublicoConsultado !== id) return;
   if (error) {
     $("#perfilPublicoResumen").textContent = "";
-    $("#perfilPublicoEstado").textContent = "No se pudieron consultar las reseñas. Comprueba que aplicaste database/08_prototipo_v2.sql en Supabase.";
+    $("#perfilPublicoEstado").textContent = "No se pudieron consultar las reseñas. Intenta nuevamente.";
     return;
   }
   const rows = data || [];

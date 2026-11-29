@@ -18,19 +18,7 @@ async function loadMessages() {
     let rows = [];
 
     while (true) {
-      const batch = await checked(
-        db
-          .from("mensajes")
-          .select("*,perfiles!mensajes_autor_id_fkey(nombre)")
-          .eq("postulacion_id", id)
-          .order("creado_en", {
-            ascending: true,
-          })
-          .order("id", {
-            ascending: true,
-          })
-          .range(from, from + pageSize - 1),
-      );
+      const batch=await apiRequest(`/api/chats/postulaciones/${encodeURIComponent(id)}/mensajes?offset=${from}`);
 
       rows.push(...batch);
 
@@ -87,11 +75,7 @@ async function loadMessages() {
       .map((m) => m.id);
 
     if (pending.length && !document.hidden) {
-      await checked(
-        db.rpc("marcar_mensajes_leidos", {
-          p_ids: pending,
-        }),
-      );
+      await apiRequest(`/api/chats/postulaciones/${encodeURIComponent(id)}/leidos`,{method:'POST'});
 
       await refreshInbox();
     }
@@ -102,13 +86,7 @@ async function loadMessages() {
 onSubmit("#mensajeForm", async (f, form) => {
   requireUser();
   if (conversation?.startsWith("direct:")) { await sendDirectMessage(f, form); return; }
-  await checked(
-    db.from("mensajes").insert({
-      postulacion_id: conversation,
-      autor_id: user.id,
-      contenido: f.get("contenido").trim(),
-    }),
-  );
+  await apiRequest(`/api/chats/postulaciones/${encodeURIComponent(conversation)}/mensajes`,{method:'POST',body:{contenido:String(f.get('contenido')||'').trim()}});
   form.reset();
   await loadMessages();
   await refreshInbox();
@@ -121,7 +99,7 @@ async function refreshInbox() {
   const owner = user.id;
   try {
     const [jobsResult, directResult] = await Promise.allSettled([
-      apiEnabled() ? apiRequest("/api/chats/postulaciones").then(data=>({data,error:null})).catch(error=>({data:null,error})) : db.rpc("bandeja_mensajes"),
+      apiRequest("/api/chats/postulaciones").then(data=>({data,error:null})).catch(error=>({data:null,error})),
       refreshDirectInbox(),
     ]);
     if (owner !== user?.id) return;
@@ -130,9 +108,7 @@ async function refreshInbox() {
     const resolvedJobs = jobs;
     inboxRows = resolvedJobs && !resolvedJobs.error ? resolvedJobs.data || [] : [];
     if (directResult.status === "rejected") directInboxRows = [];
-    const directCount = await db.from("mensajes_directos")
-      .select("id", {count: "exact", head: true})
-      .neq("autor_id", owner).is("leido_en", null);
+    const directCount=await apiRequest('/api/directas/no-leidos');
     if (owner !== user?.id) return;
     const count = inboxRows.reduce((sum, r) => sum + Number(r.no_leidos), 0)
       + (!directCount.error ? Number(directCount.count || 0) : 0);
@@ -187,7 +163,7 @@ function renderInbox() {
   list.innerHTML =
     (threads ? '<button type="button" id="volverPersonas" class="text-button">← Todas las personas</button>' : "") +
     rows.map(r => `<button type="button" class="conversation-row" data-peer="${esc(r.persona_id)}" data-conversation="${esc(r.conversacion_id)}"><span class="person-initial" aria-hidden="true">${esc(r.nombre?.slice(0,1)?.toUpperCase() || "?")}</span><span class="conversation-text"><strong>${esc(r.nombre)}</strong><small>${r.thread_count > 1 ? `${r.thread_count} trabajos · Selecciona un chat` : esc(r.titulo)}</small><span>${esc(r.ultimo_mensaje)}</span></span><span class="conversation-meta"><small>${esc(new Date(r.ultima_fecha).toLocaleDateString("es-PE"))}</small>${Number(r.no_leidos) ? `<span class="unread-count">${Number(r.no_leidos)}</span>` : ""}</span></button>`).join("");
-  if (!rows.length) list.innerHTML = '<article class="empty-inbox"><h2>No tienes chats de postulaciones</h2><p>Cuando envíes o recibas una postulación, aparecerá aquí.</p></article>';
+  if (!rows.length) list.innerHTML = '<article class="empty-inbox"><h2>No tienes conversaciones anteriores</h2><p>Las propuestas se consultan en Mi actividad. Los chats anteriores con mensajes se conservan.</p></article>';
   $("#volverPersonas")?.addEventListener("click", () => {inboxPeer = null;renderInbox();});
   list.querySelectorAll("[data-conversation]").forEach(b => b.onclick = () => run(async () => {
     if (!inboxPeer && (groups.get(b.dataset.peer)||[]).length > 1) {

@@ -62,43 +62,65 @@ public class ChambaService {
   m.put("id",e.id);m.put("titulo",e.titulo);m.put("fecha",e.fecha.toString());m.put("hora_inicio",e.horaInicio.toString());m.put("hora_fin",e.horaFin.toString());m.put("lugar",e.lugar);m.put("cliente",e.cliente);m.put("detalles",e.detalles);m.put("estado",e.estado);return m;
  }
 
- private void setClaims(UUID uid){jdbc.queryForObject("select set_config('request.jwt.claim.sub',?,true)",String.class,uid.toString());}
- private void lockDay(UUID uid,LocalDate fecha){jdbc.query("select pg_advisory_xact_lock(hashtext(?))",rs->null,uid+":"+fecha);}
+
  private void validateOverlap(UUID uid,ExternoRequest r,UUID id){
   if(r.fecha().isBefore(LocalDate.now(ZoneId.of("America/Lima"))))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"La fecha no puede ser anterior a hoy");
-  lockDay(uid,r.fecha());
-  if(externos.contarCruces(uid,r.fecha(),r.hora_inicio(),r.hora_fin(),id==null?new UUID(0,0):id)>0)
-   throw new ResponseStatusException(HttpStatus.CONFLICT,"Tienes otro trabajo externo en ese horario");
-  Long reservados=jdbc.queryForObject("""
-     select count(*) from public.reservas_agenda where trabajador_id=? and fecha=? and estado='confirmada'
-     and hora_inicio<? and ?<hora_fin
-     """,Long.class,uid,r.fecha(),r.hora_fin(),r.hora_inicio());
-  if(reservados!=null && reservados>0)throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya tienes una reserva confirmada en ese horario");
+  AgendaRules.requireExternal(jdbc,uid,r.fecha(),r.hora_inicio(),r.hora_fin(),id);
  }
  private void apply(TrabajoExterno e, ExternoRequest r){e.titulo=r.titulo().trim();e.fecha=r.fecha();e.horaInicio=r.hora_inicio();e.horaFin=r.hora_fin();e.lugar=r.lugar().trim();e.cliente=r.cliente().trim();e.detalles=r.detalles().trim();}
  @Transactional
- public Map<String,Object> createExternal(UUID uid,ExternoRequest request){
+ public Map<String,Object> createExternal(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token,ExternoRequest request){
+  UUID uid=UUID.fromString(token.getToken().getSubject());
+  DatabaseActor.set(jdbc,token);
   if(!perfiles.existsById(uid))throw notFound();
-  setClaims(uid);validateOverlap(uid,request,null);
+  validateOverlap(uid,request,null);
   TrabajoExterno e=new TrabajoExterno();e.id=UUID.randomUUID();e.trabajadorId=uid;e.estado="programado";apply(e,request);
-  return externoDto(externos.saveAndFlush(e));
+  return saveExternal(e);
+ }
+ private Map<String,Object> saveExternal(TrabajoExterno e){
+  try{return externoDto(externos.saveAndFlush(e));}
+  catch(org.springframework.dao.DataAccessException ex){
+   String state=null, constraint=null;
+   for(Throwable cause=ex;cause!=null;cause=cause.getCause()){
+    if(cause instanceof org.hibernate.exception.ConstraintViolationException cv)constraint=cv.getConstraintName();
+    if(cause instanceof java.sql.SQLException sql){state=sql.getSQLState();break;}
+   }
+   if(state==null)throw ex;
+   org.slf4j.LoggerFactory.getLogger(ChambaService.class).warn("Agenda externa: PostgreSQL rechazó escritura, SQLSTATE={}, restricción={}",state,constraint!=null&&constraint.matches("[a-zA-Z0-9_.-]{1,120}")?constraint:"no identificada");
+   String message=switch(state){
+    case "23P01" -> "cc_agenda_gap_15".equals(constraint) ? AgendaRules.MESSAGE : "El horario entra en conflicto con una reserva registrada en la base de datos";
+    case "23505" -> "La base de datos detectó un registro duplicado";
+    case "23514", "P0001" -> "Una regla de la base de datos rechazó el compromiso. Si el horario está libre, revisa las restricciones de agenda";
+    case "23503" -> "No se encontró una referencia requerida para el compromiso";
+    case "23502" -> "Falta un dato requerido por la base de datos";
+    case "42501" -> "La base de datos no autorizó el registro en tu agenda";
+    default -> "No se pudo guardar el compromiso por una restricción de la base de datos";
+   };
+   throw new ResponseStatusException("42501".equals(state)?HttpStatus.FORBIDDEN:HttpStatus.CONFLICT,message+" ("+state+")",ex);
+  }
  }
  private TrabajoExterno own(UUID uid,UUID id){TrabajoExterno e=externos.findById(id).orElseThrow(this::notFound);if(!uid.equals(e.trabajadorId))throw notFound();return e;}
  @Transactional
- public Map<String,Object> editExternal(UUID uid,UUID id,ExternoRequest request){
-  setClaims(uid);TrabajoExterno e=own(uid,id);
+ public Map<String,Object> editExternal(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token,UUID id,ExternoRequest request){
+  UUID uid=UUID.fromString(token.getToken().getSubject());
+  DatabaseActor.set(jdbc,token);
+  TrabajoExterno e=own(uid,id);
   if(!"programado".equals(e.estado))throw new ResponseStatusException(HttpStatus.CONFLICT,"Solo se puede editar un trabajo programado");
-  validateOverlap(uid,request,id);apply(e,request);return externoDto(externos.saveAndFlush(e));
+  validateOverlap(uid,request,id);apply(e,request);return saveExternal(e);
  }
  @Transactional
- public Map<String,Object> stateExternal(UUID uid,UUID id,EstadoExternoRequest request){
-  setClaims(uid);TrabajoExterno e=own(uid,id);
+ public Map<String,Object> stateExternal(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token,UUID id,EstadoExternoRequest request){
+  UUID uid=UUID.fromString(token.getToken().getSubject());
+  DatabaseActor.set(jdbc,token);
+  TrabajoExterno e=own(uid,id);
   if(!"programado".equals(e.estado))throw new ResponseStatusException(HttpStatus.CONFLICT,"El trabajo ya fue finalizado o cancelado");
-  e.estado=request.estado();return externoDto(externos.saveAndFlush(e));
+  e.estado=request.estado();return saveExternal(e);
  }
  @Transactional
- public void deleteExternal(UUID uid,UUID id){
-  setClaims(uid);TrabajoExterno e=own(uid,id);
+ public void deleteExternal(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken token,UUID id){
+  UUID uid=UUID.fromString(token.getToken().getSubject());
+  DatabaseActor.set(jdbc,token);
+  TrabajoExterno e=own(uid,id);
   if(!"cancelado".equals(e.estado))throw new ResponseStatusException(HttpStatus.CONFLICT,"Solo se eliminan registros cancelados");
   externos.delete(e);externos.flush();
  }

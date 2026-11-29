@@ -6,14 +6,10 @@ async function loadSessionProfile() {
     return;
   }
 
-  profile = await checked(
-    db.from("perfiles").select("*").eq("id", user.id).single(),
-  );
-
-  const skills = await checked(
-    db.from("perfil_oficios").select("oficio_id").eq("perfil_id", user.id),
-  );
-
+  const owner=user.id;
+  const [nextProfile,skills]=await Promise.all([apiRequest('/api/perfiles/me'),apiRequest('/api/perfiles/me/oficios')]);
+  if(owner!==user?.id||sessionClosing)throw sessionAbort();
+  profile=nextProfile;
   userSkills = skills.map((s) => Number(s.oficio_id));
 }
 
@@ -32,12 +28,7 @@ async function loadProfile() {
   await loadMySkills();
 }
 async function loadMySkills() {
-  const rows = await checked(
-    db
-      .from("perfil_oficios")
-      .select("*,oficios(nombre)")
-      .eq("perfil_id", user.id),
-  );
+  const rows=await apiRequest('/api/perfiles/me/oficios');
   $("#misOficios").innerHTML = rows.length
     ? rows
         .map(
@@ -52,13 +43,7 @@ async function loadMySkills() {
       (b) =>
         (b.onclick = () =>
           run(async () => {
-            await checked(
-              db
-                .from("perfil_oficios")
-                .delete()
-                .eq("perfil_id", user.id)
-                .eq("oficio_id", b.dataset.remove),
-            );
+            await apiRequest(`/api/perfiles/me/oficios/${encodeURIComponent(b.dataset.remove)}`,{method:'DELETE'});
             invalidateReadCache();
             await loadSessionProfile();
             await loadMySkills();
@@ -96,8 +81,7 @@ onSubmit("#perfilForm", async (f, form) => {
       ofrece_servicios: f.has("ofrece_servicios"),
       foto_path: path,
     };
-    if (apiEnabled()) await apiRequest("/api/perfiles/me", { method: "PUT", body: cambios });
-    else await checked(db.from("perfiles").update(cambios).eq("id", user.id));
+    await apiRequest("/api/perfiles/me", { method: "PUT", body: cambios });
   } catch (e) {
     if (uploaded) await db.storage.from("avatares").remove([path]);
     throw e;
@@ -113,13 +97,7 @@ onSubmit("#oficioForm", async (f) => {
   requireUser();
   catalogs.oficios=await apiRequest("/api/catalogos/oficios");setupCategories();
   if(!activeTrades().some(o=>Number(o.id)===Number(f.get("oficio_id"))))throw new Error("Selecciona una categoría u oficio activo.");
-  await checked(
-    db.from("perfil_oficios").upsert({
-      perfil_id: user.id,
-      oficio_id: Number(f.get("oficio_id")),
-      experiencia: Number(f.get("experiencia")),
-    }),
-  );
+  await apiRequest('/api/perfiles/me/oficios',{method:'PUT',body:{oficio_id:Number(f.get('oficio_id')),experiencia:Number(f.get('experiencia'))}});
   invalidateReadCache();
   await loadSessionProfile();
   await loadMySkills();

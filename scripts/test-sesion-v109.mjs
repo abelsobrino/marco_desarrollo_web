@@ -16,5 +16,5 @@ vm.runInContext("tabSessionClear('sb-test-auth-token')",c);
 assert.equal(data.size,0);
 assert.match(read('src/main/java/pe/edu/utp/chambacerca/OperationPermits.java'),/s.created_at\+interval '30 minutes'/);
 assert.match(read('src/main/java/pe/edu/utp/chambacerca/SecurityConfig.java'),/verificado_en\+interval '15 minutes'/);
-assert.match(read('sql/2026-11-29-sesion-v109.sql'),/verificado_en\+interval '15 minutes'/);
+assert.match(read('sql/01-centralizacion-v1.0.10.sql'),/verificado_en\+interval '15 minutes'/);
 console.log('PASS: restauración normal 30 min, inactividad 30 min, excepción ADMIN con OTP separado, limpieza de sesión y reglas servidor/SQL (estáticas).');

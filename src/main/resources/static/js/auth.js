@@ -97,7 +97,7 @@ onSubmit("#registro", async (f, form) => {
   if (!f.has("acepto")) throw new Error("Acepta los términos y condiciones.");
   const registroBody = { accion: "registrar", dni, fecha_nacimiento: fecha,
     email: String(f.get("email") || "").trim(), password, acepto: true, rol };
-  const {data,error} = apiEnabled() ? {data:await apiRequest('/api/registro-dni',{method:'POST',body:registroBody}),error:null} : await db.functions.invoke("registro-dni",{body:registroBody});
+  const {data,error} = {data:await apiRequest('/api/registro-dni',{method:'POST',body:registroBody}),error:null};
   if (error || data?.error || !data?.ok) throw new Error(data?.error || "No se pudo completar el registro.");
   dniValidated = null;
   pendingVerificationEmail=String(f.get('email')||'').trim().toLowerCase();
@@ -112,7 +112,9 @@ $("#salirDesdePerfil").addEventListener("click", () => $("#salir").click());
 $("#salir").addEventListener("click", () =>
   run(async () => {
     requireDB();
-    await checked(db.auth.signOut());
+    beginSessionLogout();
+    clearInterval(chatTimer);chatTimer=null;clearInterval(inboxTimer);inboxTimer=null;stopNotifications();
+    try{await checked(db.auth.signOut());}catch(error){endSessionLogout();syncUser();if(user)startNotifications();throw error;}
     user = null;
     appRole=null;
     clearAdminChallenge();clearSecurityTime();
@@ -120,6 +122,7 @@ $("#salir").addEventListener("click", () =>
     profile = null;
     conversation = null;
     syncUser();
+    endSessionLogout();
     $("#mensajes").replaceChildren();
     $("#misPublicaciones").replaceChildren();
     $("#misPostulaciones").replaceChildren();

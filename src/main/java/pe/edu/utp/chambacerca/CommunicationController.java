@@ -15,8 +15,12 @@ public class CommunicationController {
  private final JdbcTemplate jdbc; private final Identity identity;
  CommunicationController(JdbcTemplate jdbc,Identity identity){this.jdbc=jdbc;this.identity=identity;}
  @GetMapping("/resenas/{id}") List<Map<String,Object>> reviews(@PathVariable UUID id){
-  Boolean visible=jdbc.queryForObject("select exists(select 1 from public.perfiles where id=? and ofrece_servicios=true)",Boolean.class,id);
+  Boolean visible=jdbc.queryForObject("select exists(select 1 from public.perfiles p join public.app_user_roles r on r.usuario_id=p.id where p.id=? and p.ofrece_servicios and r.activo and r.rol<>'ADMIN')",Boolean.class,id);
   if(!Boolean.TRUE.equals(visible))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Perfil no disponible");
+  return reviewsFor(id);
+ }
+ @GetMapping("/perfiles/me/resenas") List<Map<String,Object>> myReviews(JwtAuthenticationToken token){return reviewsFor(identity.current(token));}
+ private List<Map<String,Object>> reviewsFor(UUID id){
   return jdbc.queryForList("""
    select 'publicacion' as origen, c.puntuacion, c.comentario, c.creado_en
    from public.calificaciones c join public.publicaciones p on p.id=c.publicacion_id
@@ -42,13 +46,13 @@ public class CommunicationController {
    select po.id as conversacion_id,
    case when po.trabajador_id=? then pub.cliente_id else po.trabajador_id end as persona_id,
    perfil.nombre, pub.titulo,
-   coalesce(ultimo.contenido,po.mensaje) as ultimo_mensaje,
-   coalesce(ultimo.creado_en,po.creado_en) as ultima_fecha,
+   ultimo.contenido as ultimo_mensaje,
+   ultimo.creado_en as ultima_fecha,
    (select count(*) from public.mensajes mm where mm.postulacion_id=po.id and mm.autor_id<>? and mm.leido_en is null) as no_leidos
    from public.postulaciones po
    join public.publicaciones pub on pub.id=po.publicacion_id
    join public.perfiles perfil on perfil.id=case when po.trabajador_id=? then pub.cliente_id else po.trabajador_id end
-   left join lateral(select contenido,creado_en from public.mensajes mm where mm.postulacion_id=po.id order by creado_en desc limit 1) ultimo on true
+   join lateral(select contenido,creado_en from public.mensajes mm where mm.postulacion_id=po.id order by creado_en desc limit 1) ultimo on true
    where po.trabajador_id=? or pub.cliente_id=?
    order by ultima_fecha desc limit 100
    """,uid,uid,uid,uid,uid);

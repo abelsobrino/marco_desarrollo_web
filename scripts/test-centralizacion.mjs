@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {readFileSync,readdirSync} from 'node:fs';
+const root=new URL('../',import.meta.url);
+const read=p=>readFileSync(new URL(p,root),'utf8');
+const js='src/main/resources/static/js/';
+for(const name of readdirSync(new URL(js,root)).filter(n=>n.endsWith('.js'))){
+ const code=read(js+name);
+ assert.doesNotMatch(code,/\bdb\s*\.\s*(from|rpc|functions)\b/,name+' contiene acceso directo de negocio');
+}
+const java='src/main/java/pe/edu/utp/chambacerca/';
+const rpc=read(java+'SupabaseRpcController.java');
+const sql=read('sql/01-centralizacion-v1.0.10.sql');
+const names=JSON.parse('['+rpc.match(/ALLOWED = Set\.of\(([\s\S]+?)\);/)[1]+']');
+const browser=JSON.parse(read(js+'api.js').match(/springRpcNames = new Set\((\[[^\]]+\])\)/)[1]);
+assert.deepEqual(names.sort(),browser.sort());
+for(const name of names) assert.ok(sql.includes(`'rpc/${name}'`));
+assert.match(rpc,/header\("X-CC-Backend",gatewayKey\)/);
+assert.match(sql,/pgrst\.db_pre_request='public\.cc_backend_pre_request'/);
+assert.match(sql,/AS RESTRICTIVE FOR ALL TO anon,authenticated/);
+assert.match(sql,/cc_storage_live_session/);
+assert.match(sql,/cc_live_notification/);
+assert.match(sql,/REVOKE ALL ON cc_private\.gateway_secret FROM PUBLIC, anon, authenticated, service_role/);
+assert.doesNotMatch(read(js+'api.js'),/X-CC-Backend|gateway_secret/);
+const business=read(java+'BusinessController.java');
+assert.match(business,/where p\.id=\? and p\.cliente_id=\?/);
+assert.match(business,/chatMember\(u,id\)/);
+assert.match(business,/where perfil_id=\? and oficio_id=\?/);
+assert.match(business,/@Max\(70\)/);
+assert.deepEqual(readdirSync(new URL('sql/',root)).sort(),['01-centralizacion-v1.0.10.sql','02-ajuste-postulaciones-v1.0.10.sql','03-agenda-15-min-v1.0.10.sql']);
+assert.doesNotMatch(sql,/'rpc\/postular'/);
+console.log('PASS: no hay llamadas directas a tablas/RPC/Edge Functions en JS; lista RPC coherente con SQL; guardas y migración única verificadas estáticamente.');

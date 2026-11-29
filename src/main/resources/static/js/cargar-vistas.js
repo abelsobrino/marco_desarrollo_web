@@ -41,7 +41,7 @@ const scriptsAplicacion = [
 ];
 
 async function cargarVista(nombre) {
-  const respuesta = await fetch(`vistas/${nombre}.html?v=1.0.10`);
+  const respuesta = await fetch(`vistas/${nombre}.html?v=1.0.10-agenda15`);
 
   if (!respuesta.ok) {
     throw new Error(`No se pudo cargar vistas/${nombre}.html`);
@@ -54,7 +54,7 @@ function cargarScript(src) {
   return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.async = false;
-    script.src = `${src}?v=1.0.10`;
+    script.src = `${src}?v=1.0.10-agenda15`;
     script.onload = resolve;
     script.onerror = () => reject(new Error(`No se pudo cargar ${src}`));
     document.body.appendChild(script);

@@ -1,5 +1,8 @@
 package pe.edu.utp.chambacerca;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcType;
+import org.hibernate.type.descriptor.jdbc.LocalDateJdbcType;
+import org.hibernate.type.descriptor.jdbc.LocalTimeJdbcType;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.UUID;
@@ -24,8 +27,8 @@ class Publicacion {
  @Column(name="distrito_id") Integer distritoId;
  String titulo;
  @Column(length=4000) String descripcion;
- LocalDate fecha;
- @Column(name="hora_requerida") LocalTime horaRequerida;
+ @JdbcType(LocalDateJdbcType.class) LocalDate fecha;
+ @Column(name="hora_requerida") @JdbcType(LocalTimeJdbcType.class) LocalTime horaRequerida;
  BigDecimal pago;
  @Column(name="modalidad_pago") String modalidadPago;
  String estado;
@@ -37,9 +40,9 @@ class TrabajoExterno {
  @Id UUID id;
  @Column(name="trabajador_id") UUID trabajadorId;
  String titulo;
- LocalDate fecha;
- @Column(name="hora_inicio") LocalTime horaInicio;
- @Column(name="hora_fin") LocalTime horaFin;
+ @JdbcType(LocalDateJdbcType.class) LocalDate fecha;
+ @Column(name="hora_inicio") @JdbcType(LocalTimeJdbcType.class) LocalTime horaInicio;
+ @Column(name="hora_fin") @JdbcType(LocalTimeJdbcType.class) LocalTime horaFin;
  String lugar;
  String cliente;
  String detalles;

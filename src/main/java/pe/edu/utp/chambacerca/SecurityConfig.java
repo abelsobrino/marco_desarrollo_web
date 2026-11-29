@@ -44,7 +44,7 @@ public class SecurityConfig {
  @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
  @Bean @Order(1)
  SecurityFilterChain publicFilterChain(HttpSecurity http) throws Exception {
-  return http.securityMatcher("/api/auth/login","/api/auth/admin/verify","/api/auth/admin/resend","/api/auth/desbloquear","/api/health", "/api/registro-dni", "/actuator/health", "/", "/index.html", "/css/**", "/js/**", "/vistas/**", "/img/**", "/vendor/**", "/favicon.ico", "/api/catalogos/**", "/catalogo", "/api/publicaciones/abiertas", "/api/resenas/*", "/api/perfiles/*/publico")
+  return http.securityMatcher("/api/auth/login","/api/auth/admin/verify","/api/auth/admin/resend","/api/auth/desbloquear","/api/health", "/api/registro-dni", "/actuator/health", "/", "/index.html", "/css/**", "/js/**", "/vistas/**", "/img/**", "/vendor/**", "/favicon.ico", "/api/catalogos/**", "/api/explorar/trabajadores", "/api/explorar/trabajadores/*", "/catalogo", "/api/resenas/*", "/api/perfiles/*/publico")
    .csrf(c->c.disable()).cors(Customizer.withDefaults())
    .authorizeHttpRequests(r->r.anyRequest().permitAll()).build();
  }
@@ -65,7 +65,7 @@ public class SecurityConfig {
     .requestMatchers("/api/agenda/externos").hasRole("TRABAJADOR")
     .requestMatchers(HttpMethod.PUT,"/api/perfiles/me").hasAnyRole("CLIENTE","TRABAJADOR")
     .requestMatchers("/api/cuenta/rol","/api/notificaciones/**","/api/notificaciones","/api/perfiles/me").hasAnyRole("CLIENTE","TRABAJADOR","ADMIN")
-    .requestMatchers("/api/rpc/**","/api/agenda/**","/api/agenda","/api/chats/**","/api/directas/**","/api/directas").hasAnyRole("CLIENTE","TRABAJADOR")
+    .requestMatchers("/api/publicaciones/abiertas","/api/explorar/trabajos","/api/actividad/**","/api/perfiles/me/resenas","/api/perfiles/me/oficios","/api/perfiles/me/oficios/**","/api/rpc/**","/api/agenda/**","/api/agenda","/api/chats/**","/api/directas/**","/api/directas").hasAnyRole("CLIENTE","TRABAJADOR")
     .anyRequest().denyAll())
    .oauth2ResourceServer(o->o.jwt(j->j.jwtAuthenticationConverter(rolesConverter)))
    .build();

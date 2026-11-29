@@ -22,6 +22,6 @@ if(sql){assert.match(sql,/r\.rol = 'ADMIN' AND p_rol = 'ADMIN'/);
 assert.match(sql,/r\.rol IN \('CLIENTE','TRABAJADOR'\) AND p_rol IN \('CLIENTE','TRABAJADOR'\)/);
 assert.match(sql,/app_no_autopostulacion/);}else console.warn("OMITIDO: SQL histórico de modo dual no incluido; validar restricciones reales.");
 assert.match(reports,/Modo inicial/);
-assert.match(file('src/main/java/pe/edu/utp/chambacerca/SupabaseRpcController.java'),/No puedes postularte a tu propio trabajo/);
+assert.match(file('src/main/java/pe/edu/utp/chambacerca/PropuestasController.java'),/No puedes postularte a tu propio trabajo/);
 assert.match(file(root+'vistas/registro.html'),/podrás trabajar después/);
 console.log('Modo dual: controles estáticos y guardas principales correctos.');

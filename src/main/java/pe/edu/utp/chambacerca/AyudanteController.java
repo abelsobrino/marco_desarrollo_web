@@ -30,10 +30,11 @@ class AyudanteController {
  @GetMapping List<Map<String,Object>> available(JwtAuthenticationToken token){
   return jdbc.queryForList("""
    select a.id,a.trabajador_id,a.titulo,a.descripcion,a.oficio_id,a.distrito_id,a.fecha::text as fecha,to_char(a.hora_requerida,'HH24:MI:SS') as hora_requerida,
-    a.pago,a.modalidad_pago,a.estado,coalesce(p.nombre,'Trabajador') as solicitante
+    a.pago,a.modalidad_pago,a.estado,coalesce(p.nombre,'Trabajador') as solicitante,
+    exists(select 1 from public.ayudante_postulaciones po where po.ayudante_id=a.id and po.trabajador_id=?) as postulado
    from public.ayudantes a left join public.perfiles p on p.id=a.trabajador_id
    where a.estado='abierta' and a.trabajador_id<>? and
-   """+JobDeadline.OPEN_SQL+" order by a.fecha,a.hora_requerida nulls last,a.id",user(token));
+   """+JobDeadline.OPEN_SQL+" and (exists(select 1 from public.ayudante_postulaciones po where po.ayudante_id=a.id and po.trabajador_id=?) or exists(select 1 from public.perfil_oficios s join public.oficios m on m.id=s.oficio_id join public.oficios o on o.id=a.oficio_id where s.perfil_id=? and m.activo and o.activo and "+ApplicationRules.MATCH+")) order by postulado,a.fecha,a.hora_requerida nulls last,a.id",user(token),user(token),user(token),user(token));
  }
  @GetMapping("/mias") List<Map<String,Object>> mine(JwtAuthenticationToken token){
   return jdbc.queryForList("select * from public.ayudantes where trabajador_id=? order by creado_en desc limit 100",user(token));
@@ -63,13 +64,16 @@ class AyudanteController {
  @PostMapping("/{id}/postulaciones") @Transactional
  Map<String,Object> apply(JwtAuthenticationToken token,@PathVariable UUID id,@Valid @RequestBody AyudantePostulacion body){
   UUID uid=user(token);
-  var check=jdbc.queryForList("select trabajador_id from public.ayudantes where id=? and estado='abierta' and "+JobDeadline.OPEN_SQL+" for update",id);
+  DatabaseActor.set(jdbc,token);
+  var check=jdbc.queryForList("select trabajador_id,oficio_id from public.ayudantes where id=? and estado='abierta' and "+JobDeadline.OPEN_SQL+" for update",id);
   if(check.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Solicitud no disponible");
   if(uid.equals(check.get(0).get("trabajador_id")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"No puedes postularte a tu solicitud");
+  ApplicationRules.requireEligible(jdbc,uid,((Number)check.get(0).get("oficio_id")).intValue());
+  String message=ApplicationRules.message(body.mensaje());
   Long count=jdbc.queryForObject("select count(*) from public.ayudante_postulaciones where ayudante_id=? and trabajador_id=?",Long.class,id,uid);
   if(count!=null&&count>0)throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya enviaste una propuesta");
   jdbc.update("insert into public.ayudante_postulaciones(id,ayudante_id,trabajador_id,mensaje) values(?,?,?,?)",
-   UUID.randomUUID(),id,uid,body.mensaje().trim());
+   UUID.randomUUID(),id,uid,message);
   return Map.of("ok",true);
  }
  @GetMapping("/{id}/postulaciones")

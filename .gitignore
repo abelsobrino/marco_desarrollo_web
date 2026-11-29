@@ -45,3 +45,4 @@ netlify-public/
 /sql/
 
 /sql/
+/.secrets/

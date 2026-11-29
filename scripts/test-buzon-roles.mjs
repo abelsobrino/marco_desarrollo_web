@@ -9,5 +9,5 @@ assert.match(nav,/else if \(!inboxTimer\)/);
 assert.match(msgs,/\!\['CLIENTE', 'TRABAJADOR'\]\.includes\(appRole\)\) return/);
 assert.doesNotMatch(msgs,/useSupabaseFallback\(/);
 assert.doesNotMatch(read('trabajos.js'),/useSupabaseFallback\(/);
-assert.match(sec,/\.requestMatchers\("\/api\/rpc\/\*\*".*\.hasAnyRole\("CLIENTE","TRABAJADOR"\)/s);
+assert.match(sec,/\.requestMatchers\([^\n]*"\/api\/rpc\/\*\*".*\.hasAnyRole\("CLIENTE","TRABAJADOR"\)/s);
 console.log('OK: buzón restringido a cuentas normales y sin fallback ante 403; ADMIN excluido.');
