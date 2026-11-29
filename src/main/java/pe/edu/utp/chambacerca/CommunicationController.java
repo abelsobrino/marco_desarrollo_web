@@ -22,14 +22,11 @@ public class CommunicationController {
  @GetMapping("/perfiles/me/resenas") List<Map<String,Object>> myReviews(JwtAuthenticationToken token){return reviewsFor(identity.current(token));}
  private List<Map<String,Object>> reviewsFor(UUID id){
   return jdbc.queryForList("""
-   select 'publicacion' as origen, c.puntuacion, c.comentario, c.creado_en
-   from public.calificaciones c join public.publicaciones p on p.id=c.publicacion_id
-   where c.trabajador_id=? and p.estado='finalizada'
-   union all
-   select 'directa', d.puntuacion, d.comentario, d.creado_en
-   from public.calificaciones_directas d where d.trabajador_id=?
-   order by creado_en desc limit 100
-   """,id,id);
+   select r.origen,r.puntuacion,r.comentario,r.creado_en,
+    coalesce((select string_agg(f.id::text,',' order by f.orden) from cc_private.resena_fotos f where f.resena_id=r.id),'') as fotos
+   from cc_private.resenas_trabajador r where r.trabajador_id=?
+   order by r.creado_en desc limit 100
+   """,id);
  }
  @GetMapping("/notificaciones") List<Map<String,Object>> notifications(JwtAuthenticationToken token){
   return jdbc.queryForList("select id,titulo,detalle,leida,creada_en from public.notificaciones where usuario_id=? order by creada_en desc limit 60",identity.current(token));

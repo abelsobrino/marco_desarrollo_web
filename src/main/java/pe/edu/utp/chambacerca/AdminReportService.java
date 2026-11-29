@@ -113,14 +113,15 @@ class AdminReportService {
       e.fecha::text fecha,e.estado,e.lugar,to_char(e.creado_en,'YYYY-MM-DD HH24:MI') registro
     FROM public.trabajos_externos e LEFT JOIN public.perfiles p ON p.id=e.trabajador_id WHERE 1=1
     ""","e.creado_en DESC","e.creado_en","lower(coalesce(e.titulo,'')||' '||coalesce(e.cliente,''))","e.estado",null,null));
-  d.put("directos",def("directos","Servicios directos","Servicios acordados directamente y confirmaciones de ambas partes.",
+  d.put("directos",def("directos","Servicios directos","Reservas directas con progreso de contratación y registros históricos.",
     "cliente=Cliente;trabajador=Trabajador;estado=Estado;cliente_confirmo=Confirmó cliente;trabajador_confirmo=Confirmó trabajador;registro=Creación;id=ID", """
     SELECT s.id::text id,coalesce(c.nombre,'Sin nombre') cliente,coalesce(t.nombre,'Sin nombre') trabajador,
       CASE WHEN s.cliente_finalizo AND s.trabajador_finalizo THEN 'Finalizado' ELSE 'Pendiente' END estado,
       CASE WHEN s.cliente_finalizo THEN 'Sí' ELSE 'No' END cliente_confirmo,
       CASE WHEN s.trabajador_finalizo THEN 'Sí' ELSE 'No' END trabajador_confirmo,
       to_char(s.creado_en,'YYYY-MM-DD HH24:MI') registro
-    FROM public.servicios_directos s LEFT JOIN public.perfiles c ON c.id=s.cliente_id
+    FROM (SELECT id,cliente_id,trabajador_id,cliente_finalizo,trabajador_finalizo,creado_en FROM public.servicios_directos
+      UNION ALL SELECT id,cliente_id,trabajador_id,estado='finalizada',estado='finalizada',creado_en FROM public.reservas_agenda WHERE conversacion_id IS NOT NULL AND publicacion_id IS NULL) s LEFT JOIN public.perfiles c ON c.id=s.cliente_id
     LEFT JOIN public.perfiles t ON t.id=s.trabajador_id WHERE 1=1
     ""","s.creado_en DESC","s.creado_en","lower(coalesce(c.nombre,'')||' '||coalesce(t.nombre,''))",null,null,null));
   d.put("notificaciones",def("notificaciones","Notificaciones","Avisos emitidos y estado de lectura de los destinatarios.",

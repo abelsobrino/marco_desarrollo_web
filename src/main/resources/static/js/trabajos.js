@@ -122,7 +122,7 @@ function workerCard(p) {
         }
       </p>
 
-      <p class="muted">${Number(p.trabajos_realizados || 0)} trabajos completados y confirmados</p>
+      <p class="muted">${Number(p.trabajos_realizados || 0)} trabajos finalizados · <strong>${esc(reputationLevel(p.trabajos_realizados,p.total_resenas,p.promedio,p.cumplimiento))}</strong></p>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" data-worker-profile="${esc(p.id)}"><i class="fa-solid fa-user" aria-hidden="true"></i> Perfil y reseñas</button>
         ${user && user.id !== p.id ? `<button class="primary" data-direct="${esc(p.id)}"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i> Enviar mensaje</button>` : user?.id === p.id ? "" : "<small>Inicia sesión para conversar.</small>"}
@@ -171,7 +171,7 @@ function jobCard(p, extra = "") {
   const cat=categoryLabel(p.oficio_id), trade=tradeLabel(p.oficio_id);
   const district=nameOf("distritos",p.distrito_id)||"Distrito no indicado";
   return `<article class="job-card" data-job-id="${esc(p.id)}" data-job-deadline="${vencimientoSolicitud(p)}"><div class="job-card-top"><span class="job-category">${esc(cat)}</span><span class="tag">${p.postulado?'<span class="application-status">Postulado</span>':esc(etiquetaEstado(p.estado))}</span></div>
-  <h2 class="job-title">${esc(p.titulo)}</h2><p class="job-location"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(district)}</p>
+  <h2 class="job-title">${esc(p.titulo)}</h2>${Number(p.cliente_resenas)>0?`<p class="muted">Contratante: ★ ${Number(p.cliente_promedio).toFixed(1)} / 5 · ${Number(p.cliente_resenas)} reseñas</p>`:''}<p class="job-location"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(district)}</p>
   <div class="job-meta"><span><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${esc(fechaSolicitud(p))}</span><span><strong>${money(p.pago)}</strong> · ${esc(p.modalidad_pago)}${p.precio_negociable?' · Negociable':''}</span></div>
   <button type="button" class="job-detail-btn" data-job-preview><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Ver detalles <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
   <template class="job-preview-content"><p class="job-category">${esc(cat)} · ${esc(trade)}</p><h3 class="h4">${esc(p.titulo)}</h3><p class="job-location"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(district)}</p>
@@ -405,8 +405,13 @@ async function loadPanel() {
       helpApplications.map(a=>jobCard(a,`<span class="tag">Ayudante requerido</span><p>${esc(a.mensaje)}</p><p>${a.ayudante_seleccionado===user.id?'¡Fuiste seleccionado!':a.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p>`)).join(''))||'<p>Aún no enviaste propuestas a trabajos ni a ayudantes.</p>';
     document.querySelectorAll('[data-ayudante-detail]').forEach(b=>b.onclick=()=>run(async()=>{
       const proposals=await apiRequest(`/api/trabajador/ayudantes/${b.dataset.ayudanteDetail}/postulaciones`);
-      openForm('Propuestas para tu ayudante',proposals.map(x=>`<article><strong>${esc(x.nombre)}</strong><p>${esc(x.mensaje)}</p><button type="button" data-contact-applicant="${esc(x.trabajador_id)}">Enviar mensaje privado</button> <button type="button" data-ayudante-select="${esc(x.id)}">Seleccionar</button></article>`).join('')||'<p>Aún no recibiste propuestas.</p>',async()=>{});
+      openForm('Propuestas para tu ayudante',proposals.map(x=>`<article><strong>${esc(x.nombre)}</strong><p>${esc(x.mensaje)}</p><button type="button" data-contact-applicant="${esc(x.trabajador_id)}">Enviar mensaje privado</button> ${x.cc_rechazado_en?'<span class="tag">Rechazado</span>':`<button type="button" data-ayudante-select="${esc(x.id)}">Seleccionar</button> <button type="button" data-ayudante-reject="${esc(x.id)}">Rechazar</button>`}</article>`).join('')||'<p>Aún no recibiste propuestas.</p>',async()=>{});
       bindApplicantContact($('#accionCampos'));
+      document.querySelectorAll('[data-ayudante-reject]').forEach(btn=>btn.onclick=()=>run(async()=>{
+        if(!confirm('¿Rechazar esta propuesta?'))return;
+        await apiRequest(`/api/contrataciones/ayudante/${b.dataset.ayudanteDetail}/postulantes/${btn.dataset.ayudanteReject}/rechazar`,{method:'PATCH',body:{}});
+        $('#formDialog').close();notice('Propuesta rechazada.');await loadPanel();
+      },btn));
       document.querySelectorAll('[data-ayudante-select]').forEach(btn=>btn.onclick=()=>run(async()=>{
         await apiRequest(`/api/trabajador/ayudantes/${b.dataset.ayudanteDetail}/seleccionar/${btn.dataset.ayudanteSelect}`,{method:'POST',body:{}});
         $('#formDialog').close();notice('Ayudante seleccionado.');await loadPanel();
@@ -423,6 +428,7 @@ async function loadPanel() {
     $('#misPublicaciones').innerHTML=jobs.map(p=>jobCard(p,`<button data-detail="${p.id}">Ver postulantes y gestionar</button>`)).join('')||'<p>Aún no publicaste trabajos.</p>';
   }
   bindDetails($('#panel'));
+  await loadContracts();
 }
 function bindApplicantContact(root){
   root.querySelectorAll('[data-contact-applicant]').forEach(b=>b.onclick=()=>run(async()=>{
@@ -455,10 +461,8 @@ async function loadDetail(id) {
     controls = '<button id="editarTrabajo">Editar publicación</button> <button id="cancelarTrabajo">Cancelar publicación</button>';
   if (p.estado === "asignada")
     controls =
-      '<button id="programarTrabajo">📅 Definir horario</button> <button id="finalizarTrabajo" class="primary">Marcar como finalizado</button>';
-  if (p.estado === "finalizada" && !reviews.length)
-    controls =
-      '<button id="calificarTrabajo" class="primary">Calificar trabajador</button>';
+      '<button id="programarTrabajo">📅 Definir horario</button> <button id="verProgresoTrabajo" class="primary">Gestionar progreso</button>';
+  if (p.estado === "finalizada") controls='<button id="verProgresoTrabajo" class="primary">Ver progreso y calificación</button>';
   $("#detalleContenido").innerHTML =
     jobCard(p, controls) +
     (reviews.length
@@ -468,7 +472,7 @@ async function loadDetail(id) {
     apps
       .map(
         (a) =>
-          `<article><h2>${esc(a.perfiles.nombre)}</h2><p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Precio propuesto: ${money(a.precio_propuesto)}</strong></p>`:''}${p.trabajador_id === a.trabajador_id ? '<span class="tag">Seleccionado</span>' : ""}<div class="tabs"><button data-worker-profile="${esc(a.trabajador_id)}"><i class="fa-solid fa-star" aria-hidden="true"></i> Perfil y reseñas</button><button data-contact-applicant="${esc(a.trabajador_id)}">Enviar mensaje privado</button>${p.estado === "abierta" ? `<button data-accept="${a.id}" class="primary">Seleccionar trabajador</button>` : ""}</div></article>`,
+          `<article><h2>${esc(a.perfiles.nombre)}</h2><p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Precio propuesto: ${money(a.precio_propuesto)}</strong></p>`:''}${p.trabajador_id === a.trabajador_id ? '<span class="tag">Seleccionado</span>' : ""}<div class="tabs"><button data-worker-profile="${esc(a.trabajador_id)}"><i class="fa-solid fa-star" aria-hidden="true"></i> Perfil y reseñas</button><button data-contact-applicant="${esc(a.trabajador_id)}">Enviar mensaje privado</button>${p.estado === "abierta" && !a.cc_rechazado_en ? `<button data-accept="${a.id}" class="primary">Seleccionar trabajador</button> <button data-reject-applicant="${a.id}">Rechazar propuesta</button>` : a.cc_rechazado_en ? '<span class="tag">Rechazado</span>' : ""}</div></article>`,
       )
       .join("");
   if (!apps.length)
@@ -498,6 +502,7 @@ async function loadDetail(id) {
             },
           )),
     );
+  $('#detalleContenido').querySelectorAll('[data-reject-applicant]').forEach(b=>b.onclick=()=>openForm('Rechazar propuesta','<p>Esta persona no podrá ser seleccionada para esta publicación.</p>',async()=>{await apiRequest(`/api/contrataciones/publicacion/${id}/postulantes/${b.dataset.rejectApplicant}/rechazar`,{method:'PATCH',body:{}});await loadDetail(id);notice('Propuesta rechazada.');}));
   const state = (button, status, title) => {
     if ($(button))
       $(button).onclick = () =>
@@ -534,24 +539,7 @@ async function loadDetail(id) {
     '<label>Desde<input type="time" name="inicio" required></label><label>Hasta<input type="time" name="fin" required></label><p class="muted">Se usará la fecha de la publicación. Debes dejar al menos 15 minutos entre compromisos de ambas partes.</p>',
     async f=>{await checked(businessRpc('programar_publicacion',{p_publicacion:id,p_inicio:f.get('inicio'),p_fin:f.get('fin')}));notice('Horario guardado.');await loadDetail(id);});
   state("#cancelarTrabajo", "cancelada", "Cancelar publicación");
-  state("#finalizarTrabajo", "finalizada", "Confirmar trabajo finalizado");
-  if ($("#calificarTrabajo"))
-    $("#calificarTrabajo").onclick = () =>
-      openForm(
-        "Calificar al trabajador",
-        '<label>Puntuación<select name="puntuacion"><option value="5">5 · Excelente</option><option value="4">4 · Bueno</option><option value="3">3 · Regular</option><option value="2">2 · Malo</option><option value="1">1 · Muy malo</option></select></label><label>Comentario<textarea name="comentario" required minlength="5" maxlength="1000"></textarea></label>',
-        async (f) => {
-          await checked(
-            businessRpc("calificar", {
-              p_publicacion: id,
-              p_puntuacion: Number(f.get("puntuacion")),
-              p_comentario: f.get("comentario").trim(),
-            }),
-          );
-          await loadDetail(id);
-          notice("Calificación guardada.");
-        },
-      );
+  if($('#verProgresoTrabajo'))$('#verProgresoTrabajo').onclick=()=>run(async()=>{await view('panel');document.querySelector('#contratosPanel')?.scrollIntoView({block:'start'});},$('#verProgresoTrabajo'));
   detailRouteId=id;
   await view("detalle");
 }

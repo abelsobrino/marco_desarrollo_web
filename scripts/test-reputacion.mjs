@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const js=read('src/main/resources/static/js/contrataciones.js'), ctx=vm.createContext({});vm.runInContext(js,ctx);
+assert.equal(ctx.reputationLevel(4,4,5,100),'Principiante');
+assert.equal(ctx.reputationLevel(5,3,4,80),'Experimentado');
+assert.equal(ctx.reputationLevel(15,8,4.2,85),'Profesional');
+assert.equal(ctx.reputationLevel(30,15,4.5,90),'Destacado');
+assert.equal(ctx.reputationLevel(30,15,4.5,89),'Profesional');
+assert.equal(ctx.reputationLevel(30,0,5,100),'Principiante');
+assert.match(ctx.contractProgress({progreso:'negociacion'}),/aria-current="step"/);assert.match(ctx.contractProgress({progreso:'rechazado'}),/Rechazado/);
+const sql=read('sql/04-reputacion-v1.0.11.sql'), java=read('src/main/java/pe/edu/utp/chambacerca/ContractController.java');
+assert.match(sql,/UNIQUE\(publicacion_id,autor_id\)/);assert.match(sql,/UNIQUE\(ayudante_id,autor_id\)/);assert.match(sql,/UNIQUE\(reserva_id,autor_id\)/);assert.match(sql,/cc_validar_resena BEFORE INSERT OR UPDATE/);assert.match(sql,/REVOKE EXECUTE ON FUNCTION/);
+assert.match(java,/Solo el contratante puede marcar el progreso/);assert.match(java,/Solo puedes calificar un servicio finalizado/);assert.match(java,/Ya registraste tu calificación/);
+assert.doesNotMatch(read('src/main/resources/static/js/extra.js'),/businessRpc\('calificar_servicio_directo'|businessRpc\('confirmar_servicio_directo'/);
+assert.match(read('src/main/resources/static/js/api.js'),/multipart \? body : JSON.stringify/);
+console.log('PASS: límites de niveles, progreso, guardas de reseñas, retiro del chat libre y multipart (lógica JS + revisión estática).');

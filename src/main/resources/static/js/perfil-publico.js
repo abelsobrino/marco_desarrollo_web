@@ -54,6 +54,9 @@ async function openWorkerProfile(id) {
     $("#perfilPublicoEstado").textContent = "No se pudieron consultar las reseñas. Intenta nuevamente.";
     return;
   }
+  const rep=await apiRequest(own?'/api/contrataciones/reputacion':`/api/resenas/reputacion/${id}`).catch(()=>null);
+  if(perfilPublicoConsultado!==id)return;
+  if(rep)$('#perfilPublicoContenido').insertAdjacentHTML('beforeend',reputationCard(rep));
   const rows = data || [];
   const media = rows.length ? rows.reduce((s,r)=>s+Number(r.puntuacion),0)/rows.length : 0;
   $("#perfilPublicoResumen").innerHTML = rows.length
@@ -62,7 +65,7 @@ async function openWorkerProfile(id) {
   $("#perfilPublicoResenas").innerHTML = rows.map(r => {
     const estrellas = Math.max(1,Math.min(5,Number(r.puntuacion)||1));
     const fecha = r.creado_en ? new Date(r.creado_en).toLocaleDateString("es-PE") : "";
-    return `<article class="resena-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><strong>${r.origen === "directa" ? "Servicio contratado por mensaje" : "Trabajo publicado"}</strong><span class="resena-stars" aria-label="${estrellas} de 5 estrellas">${"★".repeat(estrellas)}${"☆".repeat(5-estrellas)}</span></div><p>${esc(r.comentario || "Sin comentario.")}</p>${fecha ? `<small>${esc(fecha)}</small>` : ""}</article>`;
+    return `<article class="resena-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><strong>${r.origen === "reserva" ? "Reserva directa" : r.origen === "ayudante" ? "Servicio de ayudante" : "Trabajo publicado"}</strong><span class="resena-stars" aria-label="${estrellas} de 5 estrellas">${"★".repeat(estrellas)}${"☆".repeat(5-estrellas)}</span></div><p>${esc(r.comentario || "Sin comentario.")}</p>${fecha ? `<small>${esc(fecha)}</small>` : ""}${reviewPhotos(r.fotos)}</article>`;
   }).join("");
 }
 

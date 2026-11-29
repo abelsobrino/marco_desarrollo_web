@@ -14,8 +14,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 class SupabaseRpcController {
  private static final Set<String> ALLOWED = Set.of(
- "aceptar_postulacion","cambiar_estado","calificar","programar_publicacion",
- "iniciar_conversacion_directa","confirmar_servicio_directo","calificar_servicio_directo",
+ "aceptar_postulacion","cambiar_estado","programar_publicacion",
+ "iniciar_conversacion_directa",
  "proponer_reserva_directa","responder_reserva_directa","cancelar_reserva_agenda");
  private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(7)).build();
  private final ObjectMapper mapper;
@@ -65,15 +65,15 @@ class SupabaseRpcController {
  private void require(String sql,Object...args){if(!Boolean.TRUE.equals(jdbc.queryForObject(sql,Boolean.class,args)))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Operación o registro no disponible");}
  private void authorize(String name,JsonNode body,UUID u){
   switch(name){
-   case "aceptar_postulacion" -> require("select exists(select 1 from public.postulaciones a join public.publicaciones p on p.id=a.publicacion_id where a.id=? and p.cliente_id=? and p.estado='abierta' and "+JobDeadline.OPEN_SQL+")",id(body,"p_postulacion"),u);
-   case "cambiar_estado" -> require("select exists(select 1 from public.publicaciones where id=? and cliente_id=? and ((?='cancelada' and estado='abierta') or (?='finalizada' and estado='asignada' and trabajador_id is not null)))",id(body,"p_publicacion"),u,body.path("p_estado").asText(),body.path("p_estado").asText());
+   case "aceptar_postulacion" -> require("select exists(select 1 from public.postulaciones a join public.publicaciones p on p.id=a.publicacion_id where a.id=? and p.cliente_id=? and p.estado='abierta' and a.cc_rechazado_en is null and "+JobDeadline.OPEN_SQL+")",id(body,"p_postulacion"),u);
+   case "cambiar_estado" -> require("select exists(select 1 from public.publicaciones where id=? and cliente_id=? and (?='cancelada' and estado='abierta'))",id(body,"p_publicacion"),u,body.path("p_estado").asText());
    case "calificar" -> require("select exists(select 1 from public.publicaciones where id=? and cliente_id=? and estado='finalizada' and trabajador_id is not null)",id(body,"p_publicacion"),u);
    case "programar_publicacion" -> require("select exists(select 1 from public.publicaciones where id=? and cliente_id=? and estado='asignada' and trabajador_id is not null)",id(body,"p_publicacion"),u);
    case "iniciar_conversacion_directa" -> {UUID peer=id(body,"p_destinatario");if(peer.equals(u))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"No puedes contactar tu propia cuenta");require("select exists(select 1 from public.perfiles p join public.app_user_roles r on r.usuario_id=p.id where p.id=? and p.ofrece_servicios and r.activo and r.rol<>'ADMIN')",peer);}
    case "confirmar_servicio_directo" -> require("select exists(select 1 from public.conversaciones_directas where id=? and (cliente_id=? or trabajador_id=?))",id(body,"p_conversacion"),u,u);
    case "calificar_servicio_directo","proponer_reserva_directa" -> require("select exists(select 1 from public.conversaciones_directas where id=? and cliente_id=?)",id(body,"p_conversacion"),u);
    case "responder_reserva_directa" -> require("select exists(select 1 from public.reservas_agenda where id=? and trabajador_id=? and estado='pendiente')",id(body,"p_reserva"),u);
-   case "cancelar_reserva_agenda" -> require("select exists(select 1 from public.reservas_agenda where id=? and (cliente_id=? or trabajador_id=?))",id(body,"p_reserva"),u,u);
+   case "cancelar_reserva_agenda" -> require("select exists(select 1 from public.reservas_agenda where id=? and (cliente_id=? or trabajador_id=?) and estado in ('pendiente','confirmada'))",id(body,"p_reserva"),u,u);
    default -> { }
   }
  }
@@ -99,7 +99,7 @@ class SupabaseRpcController {
   for(Iterator<String> it=data.fieldNames();it.hasNext();){String key=it.next();JsonNode v=data.path(key);if(v.isTextual()&&v.asText().length()>4000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Texto demasiado largo");}
   if(name.equals("cambiar_estado")){
    String status=data.path("p_estado").asText("");
-   if(!Set.of("finalizada","cancelada").contains(status))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Estado no válido");
+   if(!Set.of("cancelada").contains(status))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Estado no válido");
   }
   if(name.equals("proponer_reserva_directa")||name.equals("programar_publicacion")){
    try {

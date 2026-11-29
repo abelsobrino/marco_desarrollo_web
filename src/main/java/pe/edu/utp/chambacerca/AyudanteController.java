@@ -82,14 +82,14 @@ class AyudanteController {
   Long count=jdbc.queryForObject("select count(*) from public.ayudantes where id=? and trabajador_id=?",Long.class,id,uid);
   if(count==null||count==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
   return jdbc.queryForList("""
-   select a.id,a.trabajador_id,a.mensaje,a.creado_en,coalesce(p.nombre,'Trabajador') as nombre
+   select a.id,a.trabajador_id,a.mensaje,a.creado_en,a.cc_rechazado_en,coalesce(p.nombre,'Trabajador') as nombre
    from public.ayudante_postulaciones a left join public.perfiles p on p.id=a.trabajador_id
    where a.ayudante_id=? order by a.creado_en desc
    """,id);
  }
  @PatchMapping("/{id}/estado") @Transactional
  Map<String,Object> change(JwtAuthenticationToken token,@PathVariable UUID id,@Valid @RequestBody AyudanteEstado data){
-  if(!Set.of("cancelada","finalizada").contains(data.estado()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Estado no permitido");
+  if(!Set.of("cancelada").contains(data.estado()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Estado no permitido");
   int n=jdbc.update("update public.ayudantes set estado=? where id=? and trabajador_id=? and estado in ('abierta','asignada')",
    data.estado(),id,user(token));
   if(n==0)throw new ResponseStatusException(HttpStatus.CONFLICT,"No se puede cambiar el estado");
@@ -100,7 +100,7 @@ class AyudanteController {
   UUID owner=user(token);
   var rows=jdbc.query("""
    select p.trabajador_id from public.ayudante_postulaciones p
-   join public.ayudantes a on a.id=p.ayudante_id where p.id=? and a.id=? and a.trabajador_id=? and a.estado='abierta'
+   join public.ayudantes a on a.id=p.ayudante_id where p.id=? and a.id=? and a.trabajador_id=? and a.estado='abierta' and p.cc_rechazado_en is null
    """,(rs,n)->(UUID)rs.getObject(1),postulacionId,id,owner);
   if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.CONFLICT,"Propuesta no disponible");
   int n=jdbc.update("update public.ayudantes set ayudante_seleccionado=?,estado='asignada' where id=? and estado='abierta'",rows.get(0),id);

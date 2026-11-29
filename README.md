@@ -1,4 +1,4 @@
-# ChambaCerca · v1.0.10
+# ChambaCerca · v1.0.11
 
 Plataforma web de intermediación laboral local para contratar servicios técnicos y trabajos temporales en Lima. Una cuenta normal permite contratar y trabajar; el acceso administrativo es independiente. No se procesan pagos en la aplicación.
 
@@ -34,6 +34,7 @@ Spring Boot recibe todas las operaciones de negocio. Se eliminaron las consultas
 2. Comprueba Java (`java -version`). El código utiliza Java 21, Maven Wrapper y PostgreSQL. Para compilar antes de cambiar la BD: `mvnw.cmd -DskipTests compile`.
 3. En Supabase SQL Editor ejecuta completo **`sql/01-centralizacion-v1.0.10.sql`**. Solo para instalaciones que todavía no aplicaron la centralización: incluye horarios, reglas de vencimiento, permisos temporales, sesión de 15/30 minutos y barrera de Data API. No vuelve a crear categorías ni elimina registros de negocio. Comprueba las cuatro columnas booleanas del resultado final, todas `true`. Si aparece error, no ejecutar fragmentos ni publicar: revisar el error. La migración usa transacción y comprueba requisitos, funciones RPC y hooks existentes; una vez aplicada las versiones antiguas que usaban directamente Data API dejarán de funcionar correctamente.
    Si ya instalaste la versión centralizada, **no repitas 01**. Ejecuta `sql/02-ajuste-postulaciones-v1.0.10.sql` si aún no lo aplicaste. Después ejecuta **`sql/03-agenda-15-min-v1.0.10.sql`**, que instala la separación de 15 minutos. El resultado debe ser `triggers_agenda_15 = 2`. No modifica registros existentes.
+   Para v1.0.11 aplica también `sql/04-reputacion-v1.0.11.sql` (si ya tienes Agenda15, ejecuta **solo 04**). Haz respaldo antes. Esta migración bloquea las antiguas RPC de calificación y confirmación directa. Coordina el despliegue del nuevo frontend y backend.
 4. Mantén Authentication con JWT 900 s, OTP 300 s y 6 dígitos, intervalo de correo 120 s (si SMTP personalizado), contraseña mínima 12 caracteres. En Storage comprueba tamaños y MIME permitidos: avatares 2 MB, referencias 5 MB; JPG/PNG/WebP. No se cambia la visibilidad actual de los buckets porque la interfaz usa enlaces públicos de imágenes. No almacenes documentos privados allí.
 5. Ejecuta `powershell -ExecutionPolicy Bypass -File guardar-credenciales.ps1`. Ingresa contraseña PostgreSQL, token DNI y secreto JWT solo si corresponde; se guardan cifrados localmente. Nunca publicar `.secrets/`, `.env`, contraseñas o tokens privados.
 6. Ejecuta `powershell -ExecutionPolicy Bypass -File iniciar.ps1` y abre `http://localhost:8080`. Comprueba `/actuator/health`, `/api/health` y `/catalogo`.
@@ -101,3 +102,13 @@ Debe existir un intervalo mínimo de 15 minutos entre reservas confirmadas/final
 - [Seguridad y pruebas](docs/SEGURIDAD_Y_PRUEBAS.md), [Checklist TAF](docs/EVALUACION_TAF.md), [Guía de demo](docs/GUIA_DEMO.md).
 
 PostgreSQL se conserva por decisión del equipo. La rúbrica original menciona MySQL: justificar la decisión ante el docente. No afirmar cumplimiento o seguridad integral hasta completar las pruebas en la instancia real.
+
+
+## Seguimiento y reputación (v1.0.11)
+
+- Mi actividad → Seguimiento de contrataciones: negociación, contratado, en curso y finalizado; rechazo individual de propuestas. En chat privado se requiere una reserva aceptada; el chat por sí solo no constituye un servicio.
+- El contratante inicia y finaliza desde el seguimiento. Solo a partir de la fecha acordada. Ambos participantes pueden reseñar una vez después de finalizar; no hay calificación libre.
+- Fotografías opcionales en la reseña del cliente: hasta cinco JPEG/PNG, 2 MB por archivo y 5 MB en total. Spring Boot valida dimensiones, recodifica a JPEG sin metadatos y guarda en PostgreSQL (esquema privado). Solo las fotografías autorizadas en reseñas del trabajador visible se sirven por API.
+- Las reseñas anteriores de publicaciones se contabilizan si coinciden con el cliente y trabajador de una publicación finalizada. Las reseñas directas históricas quedan en sus tablas originales, pero se excluyen del cálculo porque no existe una relación inequívoca con una reserva aceptada. Los externos no dan reputación.
+- Cumplimiento = finalizados / (finalizados + cancelados tras asignación). No mide puntualidad ni atribuye responsabilidad por cancelación. Nivel según trabajos finalizados, cantidad de reseñas, promedio y cumplimiento.
+- Ver `docs/REPUTACION_V1.0.11.md` para instalación y pruebas.

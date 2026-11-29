@@ -18,7 +18,7 @@ class BusinessController {
  private final JdbcTemplate jdbc;
  private final ObjectMapper mapper;
  private final Identity identity;
- private static final String JOB="p.id,p.cliente_id,p.trabajador_id,p.oficio_id,p.distrito_id,p.titulo,p.descripcion,p.fecha,p.hora_requerida,p.pago,p.modalidad_pago,p.estado,p.creado_en,p.precio_negociable,p.imagen_paths";
+ private static final String JOB="p.id,p.cliente_id,p.trabajador_id,p.oficio_id,p.distrito_id,p.titulo,p.descripcion,p.fecha,p.hora_requerida,p.pago,p.modalidad_pago,p.estado,p.creado_en,p.precio_negociable,p.imagen_paths,(select count(*) from cc_private.resenas_verificadas r where r.destinatario_id=p.cliente_id and r.rol_destinatario='cliente') as cliente_resenas,(select round(avg(r.puntuacion),2) from cc_private.resenas_verificadas r where r.destinatario_id=p.cliente_id and r.rol_destinatario='cliente') as cliente_promedio";
  private static final String VISIBLE="p.ofrece_servicios and exists(select 1 from public.app_user_roles r where r.usuario_id=p.id and r.activo and r.rol<>'ADMIN')";
  BusinessController(JdbcTemplate jdbc,ObjectMapper mapper,Identity identity){this.jdbc=jdbc;this.mapper=mapper;this.identity=identity;}
  private JsonNode parse(String s){try{return mapper.readTree(s);}catch(java.io.IOException ex){throw new IllegalStateException("Respuesta de datos inválida",ex);}}
@@ -28,10 +28,12 @@ class BusinessController {
   return rows("""
    select p.id,p.nombre,p.distrito_id,p.foto_path,p.presentacion,
    coalesce((select jsonb_agg(jsonb_build_object('oficio_id',s.oficio_id,'experiencia',s.experiencia)) from public.perfil_oficios s where s.perfil_id=p.id),'[]'::jsonb) as perfil_oficios,
-   coalesce((select jsonb_agg(jsonb_build_object('puntuacion',c.puntuacion)) from public.calificaciones c where c.trabajador_id=p.id),'[]'::jsonb) as calificaciones,
-   coalesce((select jsonb_agg(jsonb_build_object('puntuacion',c.puntuacion)) from public.calificaciones_directas c where c.trabajador_id=p.id),'[]'::jsonb) as calificaciones_directas,
-   (select count(*) from public.publicaciones j where j.trabajador_id=p.id and j.estado='finalizada') +
-   (select count(*) from public.servicios_directos s where s.trabajador_id=p.id and s.cliente_finalizo and s.trabajador_finalizo) as trabajos_realizados
+   coalesce((select jsonb_agg(jsonb_build_object('puntuacion',c.puntuacion)) from cc_private.resenas_trabajador c where c.trabajador_id=p.id),'[]'::jsonb) as calificaciones,
+   '[]'::jsonb as calificaciones_directas,
+   (select completados from cc_private.reputacion r where r.id=p.id) as trabajos_realizados,
+   (select total_resenas from cc_private.reputacion r where r.id=p.id) as total_resenas,
+   (select promedio from cc_private.reputacion r where r.id=p.id) as promedio,
+   (select cumplimiento from cc_private.reputacion r where r.id=p.id) as cumplimiento
    from public.perfiles p where
    """+VISIBLE+(distrito==null?"":" and p.distrito_id=?")+" order by p.nombre,p.id limit 100",distrito==null?new Object[]{}:new Object[]{distrito});
  }
@@ -57,10 +59,10 @@ class BusinessController {
  }
  @GetMapping("/actividad/publicaciones") List<JsonNode> ownJobs(JwtAuthenticationToken token){return rows("select "+JOB+" from public.publicaciones p where p.cliente_id=? order by p.creado_en desc",identity.current(token));}
  @GetMapping("/actividad/postulaciones") List<JsonNode> ownApplications(JwtAuthenticationToken token){return rows("select a.id,a.mensaje,a.precio_propuesto,a.creado_en,row_to_json(p) as publicaciones from public.postulaciones a join (select "+JOB+" from public.publicaciones p) p on p.id=a.publicacion_id where a.trabajador_id=? order by a.creado_en desc",identity.current(token));}
- @GetMapping("/actividad/calificaciones") List<JsonNode> ownRatings(JwtAuthenticationToken token){return rows("select puntuacion from public.calificaciones where trabajador_id=?",identity.current(token));}
+ @GetMapping("/actividad/calificaciones") List<JsonNode> ownRatings(JwtAuthenticationToken token){return rows("select puntuacion from cc_private.resenas_trabajador where trabajador_id=?",identity.current(token));}
  @GetMapping("/actividad/publicaciones/{id}") Map<String,Object> detail(JwtAuthenticationToken token,@PathVariable UUID id){
   UUID u=identity.current(token);JsonNode job=one("select "+JOB+" from public.publicaciones p where p.id=? and p.cliente_id=?",id,u);
-  return Map.of("publicacion",job,"postulaciones",rows("select a.id,a.trabajador_id,a.mensaje,a.precio_propuesto,a.creado_en,jsonb_build_object('nombre',p.nombre) as perfiles from public.postulaciones a join public.perfiles p on p.id=a.trabajador_id join public.publicaciones j on j.id=a.publicacion_id where j.id=? and j.cliente_id=? order by a.creado_en",id,u),"calificaciones",rows("select c.puntuacion,c.comentario from public.calificaciones c join public.publicaciones p on p.id=c.publicacion_id where p.id=? and p.cliente_id=?",id,u));
+  return Map.of("publicacion",job,"postulaciones",rows("select a.id,a.trabajador_id,a.mensaje,a.precio_propuesto,a.creado_en,a.cc_rechazado_en,jsonb_build_object('nombre',p.nombre) as perfiles from public.postulaciones a join public.perfiles p on p.id=a.trabajador_id join public.publicaciones j on j.id=a.publicacion_id where j.id=? and j.cliente_id=? order by a.creado_en",id,u),"calificaciones",rows("select r.puntuacion,r.comentario from (select publicacion_id,autor_id cliente_id,puntuacion,comentario from cc_private.resenas_verificadas where rol_destinatario='trabajador' union all select c.publicacion_id,c.cliente_id,c.puntuacion,c.comentario from public.calificaciones c join public.publicaciones j on j.id=c.publicacion_id and j.estado='finalizada' and j.trabajador_id=c.trabajador_id and j.cliente_id=c.cliente_id) r join public.publicaciones p on p.id=r.publicacion_id where p.id=? and p.cliente_id=? and r.cliente_id=p.cliente_id",id,u));
  }
  private void chatMember(UUID u,UUID id){if(!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from public.postulaciones a join public.publicaciones p on p.id=a.publicacion_id where a.id=? and (a.trabajador_id=? or p.cliente_id=?) and exists(select 1 from public.mensajes m where m.postulacion_id=a.id))",Boolean.class,id,u,u)))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Conversación no disponible");}
  @GetMapping("/chats/postulaciones/{id}/mensajes") List<JsonNode> messages(JwtAuthenticationToken token,@PathVariable UUID id,@RequestParam(defaultValue="0") int offset){

@@ -88,15 +88,10 @@ async function directServiceActions(){
   if(!box)return;
   box.replaceChildren();
   box.append(document.createTextNode('Conversación directa · Acuerda los detalles antes de comenzar. '));
-  const confirm=document.createElement('button');confirm.textContent='✓ Confirmar servicio realizado';
-  confirm.onclick=()=>run(async()=>{await checked(businessRpc('confirmar_servicio_directo',{p_conversacion:id}));notice('Confirmación registrada. La otra parte también debe confirmar.');},confirm);
-  const review=document.createElement('button');review.textContent='★ Calificar servicio';
-  review.onclick=()=>openForm('Calificar un servicio terminado',
-    '<label>Estrellas<select name="estrellas"><option value="5">5</option><option value="4">4</option><option value="3">3</option><option value="2">2</option><option value="1">1</option></select></label><label>Tu experiencia<textarea name="opinion" required minlength="5" maxlength="1000"></textarea></label>',
-    async f=>{await checked(businessRpc('calificar_servicio_directo',{p_conversacion:id,p_puntuacion:Number(f.get('estrellas')),p_comentario:String(f.get('opinion')).trim()}));notice('Calificación registrada.');});
   const reservar=document.createElement('button');reservar.textContent='📅 Proponer fecha y horario';
   reservar.onclick=()=>openForm('Proponer una reserva',
    '<label>Servicio<input name="titulo" required minlength="5" maxlength="120" placeholder="Ej. Reparación de tubería"></label><label>Fecha<input type="date" name="fecha" required></label><label>Desde<input type="time" name="inicio" required></label><label>Hasta<input type="time" name="fin" required></label><p class="muted">El trabajador deberá aceptar la propuesta. Al confirmar, se requieren 15 minutos libres entre compromisos de ambas partes.</p>',
    async f=>{await checked(businessRpc('proponer_reserva_directa',{p_conversacion:id,p_titulo:String(f.get('titulo')).trim(),p_fecha:f.get('fecha'),p_inicio:f.get('inicio'),p_fin:f.get('fin')}));notice('Propuesta enviada. Espera que el trabajador la confirme.');});
-  box.append(reservar,confirm,review);
+  const actividad=document.createElement('button');actividad.textContent='Ver contrataciones y calificar';actividad.onclick=()=>run(()=>view('panel'),actividad);
+  box.append(reservar,actividad);
 }

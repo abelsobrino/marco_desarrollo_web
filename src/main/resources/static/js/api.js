@@ -36,14 +36,15 @@ async function apiRequest(path, { method = "GET", body, permit } = {}) {
   }
   if (!path.startsWith("/api/auth/") && path !== "/api/registro-dni" && !session?.access_token && !["/api/catalogos/distritos","/api/catalogos/oficios"].includes(path) && !path.startsWith("/api/explorar/trabajadores") && !/^\/api\/(?:resenas\/|perfiles\/[^/]+\/publico$)/.test(path)) throw new Error("Debes iniciar sesión para continuar.");
   const headers = { "Accept": "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const multipart=typeof FormData!=="undefined" && body instanceof FormData;
+  if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
   if (permit) headers["X-Operation-Permit"] = permit;
   verify();
   if (session?.access_token && !publicRequest) headers.Authorization = `Bearer ${session.access_token}`;
   let response;
   try {
     response = await fetch(config.apiBaseUrl.replace(/\/$/, "") + path, {
-      method, headers, signal:controller?.signal, cache: "no-store", body: body === undefined ? undefined : JSON.stringify(body)
+      method, headers, signal:controller?.signal, cache: "no-store", body: body === undefined ? undefined : multipart ? body : JSON.stringify(body)
     });
   } catch (error) { if(error.name==="AbortError")throw error;verify();throw new Error("No se pudo conectar con Spring Boot. Comprueba que está ejecutándose en el puerto 8080."); }
   verify();
@@ -79,7 +80,7 @@ async function apiRequest(path, { method = "GET", body, permit } = {}) {
   } finally {if(controller)privateRequests.delete(controller);}
 }
 
-const springRpcNames = new Set(["aceptar_postulacion","cambiar_estado","calificar","programar_publicacion","iniciar_conversacion_directa","confirmar_servicio_directo","calificar_servicio_directo","proponer_reserva_directa","responder_reserva_directa","cancelar_reserva_agenda"]);
+const springRpcNames = new Set(["aceptar_postulacion","cambiar_estado","programar_publicacion","iniciar_conversacion_directa","proponer_reserva_directa","responder_reserva_directa","cancelar_reserva_agenda"]);
 function businessRpc(name,params={}) {
   if(!springRpcNames.has(name)) return Promise.resolve({data:null,error:new Error('Operación no permitida')});
   return apiRequest(`/api/rpc/${name}`,{method:'POST',body:params}).then(data=>({data,error:null})).catch(error=>({data:null,error}));
