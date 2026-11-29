@@ -1,6 +1,7 @@
 "use strict";
 let adminTemplates = [];
 let adminUsers = [];
+let adminCategories = [], adminTrades = [];
 const adminGet = path => apiRequest("/api/admin" + path);
 const adminSend = (path,method,body) => apiRequest("/api/admin"+path,{method,body});
 function adminBadge(text,off=false){return `<span class="admin-tag ${off?'off':''}">${esc(text)}</span>`;}
@@ -9,13 +10,13 @@ function adminItem(title, subtitle, actions="", tag=""){
 }
 async function loadAdmin(){
  if(appRole !== "ADMIN")throw new Error("Solo el administrador puede consultar este panel.");
- const [stats,users,trades,requests,templates] = await Promise.all([
-  adminGet('/resumen'),adminGet('/usuarios'),adminGet('/oficios'),adminGet('/solicitudes'),adminGet('/plantillas')
+ const [stats,users,trades,requests,templates,categories] = await Promise.all([
+  adminGet('/resumen'),adminGet('/usuarios'),adminGet('/oficios'),adminGet('/solicitudes'),adminGet('/plantillas'),adminGet('/categorias')
  ]);
- adminTemplates=templates;adminUsers=users;
+ adminTemplates=templates;adminUsers=users.filter(u=>u.rol!=='ADMIN');adminCategories=categories;adminTrades=trades;
  const labels={usuarios:'Usuarios totales',activos:'Cuentas activas',trabajadores:'Inicio: trabajar',clientes:'Inicio: contratar',oficios:'Oficios activos',solicitudes:'Solicitudes',contrataciones:'Contrataciones',ayudantes:'Ayudantes publicados'};
  $('#adminEstadisticas').innerHTML=Object.entries(labels).map(([k,label])=>`<article class="admin-stat"><span>${esc(label)}</span><strong>${Number(stats[k]||0).toLocaleString('es-PE')}</strong></article>`).join('');
- renderAdminUsers();renderAdminTrades(trades);renderAdminRequests(requests);renderAdminTemplates();
+ renderAdminUsers();renderAdminTrades();renderAdminRequests(requests);renderAdminTemplates();
 }
 function renderAdminUsers(){
  const q=$('#adminBuscarUsuario').value.trim().toLowerCase();
@@ -50,23 +51,44 @@ function renderAdminUsers(){
    await adminSend(`/usuarios/${b.dataset.adminUnlock}/desbloquear`,'POST',{});await loadAdmin();notice('Acceso desbloqueado.');
   }));
 }
-function openTradeEditor(trade){
- openForm(trade?'Modificar oficio':'Añadir oficio',
- `<label>Nombre del oficio<input name="nombre" value="${esc(trade?.nombre||'')}" minlength="3" maxlength="90" required></label>
- <label class="check"><input type="checkbox" name="activo" ${trade&&!trade.activo?'':'checked'}> Oficio activo en el catálogo</label>`,async f=>{
-  const body={nombre:String(f.get('nombre')).trim(),activo:f.has('activo')};
-  if(trade)await adminSend(`/oficios/${trade.id}`,'PATCH',body);
-  else await adminSend('/oficios','POST',body);
-  await loadAdmin();notice('Catálogo actualizado.');
-  catalogs.oficios=await apiRequest('/api/catalogos/oficios');
-  document.querySelectorAll('select[name=oficio_id]').forEach(s=>fillSelect(s,catalogs.oficios,'Selecciona un oficio'));
+async function refreshAdminCatalog(){
+ catalogs.oficios=await apiRequest('/api/catalogos/oficios');setupCategories();
+ await loadAdmin();
+ const reportSelect=$('#adminReportOficio');
+ if(reportSelect&&adminReportCatalogue){const previous=reportSelect.value;reportSelect.innerHTML='<option value="">Todos los oficios</option>'+adminTrades.map(o=>`<option value="${Number(o.id)}">${esc(o.nombre)}${o.activo?'':' (inactivo)'}</option>`).join('');reportSelect.value=previous;adminReportMarkStale();}
+ notice('Catálogo actualizado.');
+}
+function openCategoryEditor(category){
+ openForm(category?'Editar categoría':'Nueva categoría',`<label>Nombre<input name="nombre" value="${esc(category?.nombre||'')}" minlength="3" maxlength="80" required></label>
+ <label class="check"><input type="checkbox" name="activo" ${category&&!category.activo?'':'checked'}> Categoría activa</label><p class="muted">Se crea automáticamente su opción general. Desactivarla oculta todas sus especialidades para nuevas selecciones; al reactivarla se conservan sus estados individuales.</p>`,async f=>{
+ const body={nombre:String(f.get('nombre')).trim(),activo:f.has('activo')};
+ await adminSend(category?`/categorias/${category.id}`:'/categorias',category?'PATCH':'POST',body);await refreshAdminCatalog();
  });
 }
-function renderAdminTrades(trades){
- $('#adminListaOficios').innerHTML=trades.map(t=>adminItem(t.nombre,
-  `Oficio #${t.id} · ${t.activo?'Disponible para publicar':'Oculto para nuevas solicitudes'}`,
-  `<button data-admin-edit-trade="${t.id}"><i class="fa-solid fa-pen"></i> Editar</button>`,adminBadge(t.activo?'Activo':'Inactivo',!t.activo))).join('');
- document.querySelectorAll('[data-admin-edit-trade]').forEach(b=>b.onclick=()=>openTradeEditor(trades.find(x=>x.id===Number(b.dataset.adminEditTrade))));
+function openTradeEditor(trade,categoryId=null){
+ const selected=trade?.categoria_id??categoryId;
+ openForm(trade?'Modificar especialidad':'Añadir especialidad',
+ `<label>Nombre del oficio<input name="nombre" value="${esc(trade?.nombre||'')}" minlength="3" maxlength="90" required></label>
+ <label>Categoría<select name="categoria_id" required>${adminCategories.map(c=>`<option value="${Number(c.id)}" ${Number(selected)===Number(c.id)?'selected':''}>${esc(c.nombre)}${c.activo?'':' (inactiva)'}</option>`).join('')}</select></label>
+ <label class="check"><input type="checkbox" name="activo" ${trade&&!(trade.oficio_activo??trade.activo)?'':'checked'}> Especialidad activa</label>`,async f=>{
+ const body={nombre:String(f.get('nombre')).trim(),activo:f.has('activo'),categoria_id:Number(f.get('categoria_id'))};
+ await adminSend(trade?`/oficios/${trade.id}`:'/oficios',trade?'PATCH':'POST',body);await refreshAdminCatalog();
+ });
+}
+function renderAdminTrades(){
+ const root=$('#adminListaOficios');const opened=new Set([...root.querySelectorAll('details[open]')].map(e=>e.dataset.cat));
+ const q=$('#adminBuscarOficio').value.trim().toLocaleLowerCase('es');
+ $('#adminCatalogCounts').textContent=`${adminCategories.length} categorías · ${adminTrades.filter(o=>!o.es_general).length} especialidades · ${adminCategories.filter(c=>c.activo).length} categorías activas`;
+ root.innerHTML=adminCategories.map(c=>{
+ const all=adminTrades.filter(o=>Number(o.categoria_id)===Number(c.id));
+ const children=all.filter(o=>!o.es_general);const match=c.nombre.toLocaleLowerCase('es').includes(q);
+ const visible=match?children:children.filter(o=>(o.nombre+' '+(o.especialidad||'')).toLocaleLowerCase('es').includes(q));
+ if(q&&!match&&!visible.length)return '';
+ return `<details class="catalog-admin-group" data-cat="${Number(c.id)}" ${opened.has(String(c.id))||q?'open':''}><summary><div class="catalog-admin-summary"><strong>${esc(c.nombre)}</strong><span class="muted">${children.length} especialidades · ${children.filter(o=>o.activo).length} disponibles</span></div>${adminBadge(c.activo?'Activa':'Inactiva',!c.activo)}</summary><div class="catalog-admin-body"><div class="admin-actions"><button type="button" data-edit-category="${Number(c.id)}"><i class="fa-solid fa-pen"></i> Editar / estado</button><button type="button" data-add-child="${Number(c.id)}"><i class="fa-solid fa-plus"></i> Especialidad</button></div><p class="muted">Opción general automática · ${c.activo?'Disponible':'No disponible'}</p>${visible.map(t=>adminItem(t.especialidad||t.nombre,`Oficio #${t.id}${t.especialidad&&t.nombre!==t.especialidad?' · '+esc(t.nombre):''}`,`<button data-admin-edit-trade="${Number(t.id)}">Editar / estado</button>`,adminBadge(t.activo?'Activo':t.oficio_activo?'Categoría inactiva':'Inactivo',!t.activo))).join('')||'<p class="muted">No hay especialidades.</p>'}</div></details>`;
+ }).join('')||'<p>No se encontraron resultados.</p>';
+ root.querySelectorAll('[data-edit-category]').forEach(b=>b.onclick=()=>openCategoryEditor(adminCategories.find(c=>Number(c.id)===Number(b.dataset.editCategory))));
+ root.querySelectorAll('[data-add-child]').forEach(b=>b.onclick=()=>openTradeEditor(null,Number(b.dataset.addChild)));
+ root.querySelectorAll('[data-admin-edit-trade]').forEach(b=>b.onclick=()=>openTradeEditor(adminTrades.find(x=>Number(x.id)===Number(b.dataset.adminEditTrade))));
 }
 function renderAdminRequests(rows){
  $('#adminListaSolicitudes').innerHTML=rows.map(p=>adminItem(p.titulo,
@@ -102,6 +124,8 @@ document.querySelectorAll('[data-admin-tab]').forEach(b=>b.addEventListener('cli
 }));
 $('#adminActualizar').onclick=()=>run(loadAdmin,$('#adminActualizar'));
 $('#adminBuscarUsuario').oninput=renderAdminUsers;
+$('#adminCrearCategoria').onclick=()=>openCategoryEditor(null);
+$('#adminBuscarOficio').oninput=renderAdminTrades;
 $('#adminCrearOficio').onclick=()=>openTradeEditor(null);
 $('#adminCrearPlantilla').onclick=()=>openTemplateEditor(null);
 

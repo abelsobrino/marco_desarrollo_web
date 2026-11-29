@@ -13,7 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-record OficioAdminInput(@NotBlank @Size(min=3,max=90) String nombre,boolean activo){}
+record OficioAdminInput(@NotBlank @Size(min=3,max=90) String nombre,boolean activo,@NotNull Integer categoria_id){}
+record CategoriaAdminInput(@NotBlank @Size(min=3,max=80) String nombre,boolean activo){}
 record EstadoCuentaInput(boolean activo){}
 record PlantillaAdminInput(@NotBlank @Size(min=4,max=120) String titulo,
  @NotBlank @Size(min=10,max=1000) String detalle, boolean activa){}
@@ -30,16 +31,16 @@ class AdminController {
   this.jdbc=jdbc;this.supabaseUrl=base.replaceAll("/+$","");this.serviceKey=serviceKey;
  }
  private void existsUser(UUID id){
-  Long total=jdbc.queryForObject("select count(*) from public.app_user_roles where usuario_id=?",Long.class,id);
+  Long total=jdbc.queryForObject("select count(*) from public.app_user_roles where usuario_id=? and rol<>'ADMIN'",Long.class,id);
   if(total==null||total==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Usuario no encontrado");
  }
  @GetMapping("/resumen") Map<String,Object> summary(){
   var summary=new LinkedHashMap<String,Object>();
-  summary.put("usuarios",jdbc.queryForObject("select count(*) from public.app_user_roles",Long.class));
-  summary.put("activos",jdbc.queryForObject("select count(*) from public.app_user_roles where activo=true",Long.class));
+  summary.put("usuarios",jdbc.queryForObject("select count(*) from public.app_user_roles where rol<>'ADMIN'",Long.class));
+  summary.put("activos",jdbc.queryForObject("select count(*) from public.app_user_roles where activo=true and rol<>'ADMIN'",Long.class));
   summary.put("trabajadores",jdbc.queryForObject("select count(*) from public.app_user_roles where rol='TRABAJADOR'",Long.class));
   summary.put("clientes",jdbc.queryForObject("select count(*) from public.app_user_roles where rol='CLIENTE'",Long.class));
-  summary.put("oficios",jdbc.queryForObject("select count(*) from public.oficios where activo=true",Long.class));
+  summary.put("oficios",jdbc.queryForObject("select count(*) from public.oficios o join public.oficios g on g.categoria_id=o.categoria_id and g.es_general where o.activo and g.activo and not o.es_general",Long.class));
   summary.put("solicitudes",jdbc.queryForObject("select count(*) from public.publicaciones",Long.class));
   summary.put("contrataciones",jdbc.queryForObject("select count(*) from public.publicaciones where estado in ('asignada','finalizada')",Long.class));
   summary.put("ayudantes",jdbc.queryForObject("select count(*) from public.ayudantes",Long.class));
@@ -54,7 +55,7 @@ class AdminController {
    (p.distrito_id is not null and length(trim(p.presentacion))>0) as perfil_completo
    from public.app_user_roles r join auth.users u on u.id=r.usuario_id
    left join public.perfiles p on p.id=r.usuario_id
-   where lower(coalesce(p.nombre,'')) like ? or lower(u.email) like ?
+   where r.rol<>'ADMIN' and (lower(coalesce(p.nombre,'')) like ? or lower(u.email) like ?)
    order by u.created_at desc limit 150
    """,term,term);
  }
@@ -99,18 +100,59 @@ class AdminController {
    "porOficio",jdbc.queryForList("select o.nombre,count(p.id) total from public.oficios o left join public.publicaciones p on p.oficio_id=o.id group by o.id,o.nombre order by total desc limit 30"));
  }
  @GetMapping("/oficios") List<Map<String,Object>> trades(){
-  return jdbc.queryForList("select id,nombre,activo from public.oficios order by nombre");
+  return CatalogRules.trades(jdbc,false);
+ }
+ @GetMapping("/categorias") List<Map<String,Object>> categories(){
+  return jdbc.queryForList("""
+   select c.id,c.nombre,c.icono,coalesce(g.activo,false) activo
+   from public.categorias_oficio c left join public.oficios g on g.categoria_id=c.id and g.es_general
+   order by c.id
+   """);
+ }
+ private void catalogLock(){
+  // Serializar modificaciones de catálogo, incluida la asignación de IDs sin secuencia de categorías.
+  jdbc.execute("lock table public.categorias_oficio in share row exclusive mode");
+  jdbc.execute("lock table public.oficios in share row exclusive mode");
+ }
+ private void categoryName(String name,Integer id){
+  if(name.length()<3||name.length()>80)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Nombre de categoría inválido");
+  if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from public.categorias_oficio where lower(trim(nombre))=lower(?) and id<>?)",Boolean.class,name,id==null?-1:id)))
+   throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya existe una categoría con ese nombre");
+ }
+ private void tradeName(String name,Integer id){
+  if(name.length()<3||name.length()>90)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Nombre de oficio inválido");
+  if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from public.oficios where (lower(trim(nombre))=lower(?) or lower(trim(especialidad))=lower(?)) and id<>?)",Boolean.class,name,name,id==null?-1:id)))
+   throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya existe un oficio con ese nombre");
+ }
+ @PostMapping("/categorias") @Transactional
+ Map<String,Object> createCategory(@Valid @RequestBody CategoriaAdminInput input){
+  catalogLock();String name=input.nombre().trim();categoryName(name,null);tradeName(name+" (general)",null);
+  Integer id=jdbc.queryForObject("insert into public.categorias_oficio(id,nombre,icono) select coalesce(max(id),0)+1,?,'fa-ellipsis' from public.categorias_oficio returning id",Integer.class,name);
+  jdbc.update("insert into public.oficios(nombre,activo,categoria_id,es_general) values(?,?,?,true)",name+" (general)",input.activo(),id);
+  return Map.of("id",id,"ok",true);
+ }
+ @PatchMapping("/categorias/{id}") @Transactional
+ Map<String,Object> updateCategory(@PathVariable int id,@Valid @RequestBody CategoriaAdminInput input){
+  catalogLock();CatalogRules.category(jdbc,id);String name=input.nombre().trim();categoryName(name,id);
+  Integer general=jdbc.queryForObject("select id from public.oficios where categoria_id=? and es_general",Integer.class,id);
+  tradeName(name+" (general)",general);
+  jdbc.update("update public.categorias_oficio set nombre=? where id=?",name,id);
+  jdbc.update("update public.oficios set nombre=?,activo=? where id=?",name+" (general)",input.activo(),general);
+  return Map.of("ok",true);
  }
  @PostMapping("/oficios") @Transactional
  Map<String,Object> createTrade(@Valid @RequestBody OficioAdminInput input){
-  String name=input.nombre().trim();
-  Integer id=jdbc.queryForObject("insert into public.oficios(nombre,activo) values (?,?) returning id",Integer.class,name,input.activo());
+  catalogLock();String name=input.nombre().trim();CatalogRules.category(jdbc,input.categoria_id());tradeName(name,null);
+  Integer id=jdbc.queryForObject("insert into public.oficios(nombre,activo,categoria_id,especialidad) values (?,?,?,?) returning id",Integer.class,name,input.activo(),input.categoria_id(),name);
   return Map.of("id",id,"ok",true);
  }
  @PatchMapping("/oficios/{id}") @Transactional
  Map<String,Object> updateTrade(@PathVariable int id,@Valid @RequestBody OficioAdminInput input){
-  int n=jdbc.update("update public.oficios set nombre=?,activo=? where id=?",input.nombre().trim(),input.activo(),id);
-  if(n==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Oficio no encontrado");
+  catalogLock();CatalogRules.category(jdbc,input.categoria_id());String name=input.nombre().trim();
+  var current=jdbc.queryForList("select nombre from public.oficios where id=? and not es_general",id);
+  if(current.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Oficio no encontrado o categoría general protegida");
+  if(!name.equals(current.get(0).get("nombre")))tradeName(name,id);
+  jdbc.update("update public.oficios set especialidad=case when nombre=? and categoria_id=? then especialidad else ? end,nombre=?,activo=?,categoria_id=? where id=? and not es_general",name,input.categoria_id(),name,name,input.activo(),input.categoria_id(),id);
   return Map.of("ok",true);
  }
  @GetMapping("/plantillas") List<Map<String,Object>> templates(){

@@ -2,15 +2,18 @@
   <article class="auth-card">
     <div class="admin-otp-badge"><span aria-hidden="true">🔐</span></div>
     <p class="eyebrow">SEGURIDAD DEL ADMINISTRADOR</p>
-    <h1>Confirma tu acceso</h1>
+    <h1 id="adminOtpHeading">Confirma tu acceso</h1>
     <p>Ya comprobamos tu contraseña. Para entrar al panel de administración debes verificar tu correo.</p>
     <p class="admin-otp-destino"><i class="fa-regular fa-envelope" aria-hidden="true"></i> Código enviado a <strong id="adminOtpEmail"></strong></p>
     <form id="validarAdminOtp">
       <label for="adminOtpCodigo">Código de 6 dígitos</label>
       <input id="adminOtpCodigo" name="codigo" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="one-time-code" placeholder="000000" required>
-      <p class="muted">El código de este acceso vence en 10 minutos. Tienes 3 intentos.</p>
+      <p class="muted">Tienes 3 intentos de verificación.</p>
       <button type="submit" class="primary"><i class="fa-solid fa-lock"></i> Verificar e ingresar</button>
     </form>
+    <p id="adminOtpTime" class="security-otp-time">Código válido por <strong id="adminOtpClock">05:00</strong></p>
+    <button type="button" id="adminOtpResend" class="text-button">Reenviar código</button>
+    <button type="button" class="primary" id="adminOtpRenew" hidden>Solicitar nuevo código</button>
     <button type="button" class="text-button" id="adminOtpCancelar">Volver al inicio de sesión</button>
   </article>
 </section>

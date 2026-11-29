@@ -25,6 +25,7 @@ class Publicacion {
  String titulo;
  @Column(length=4000) String descripcion;
  LocalDate fecha;
+ @Column(name="hora_requerida") LocalTime horaRequerida;
  BigDecimal pago;
  @Column(name="modalidad_pago") String modalidadPago;
  String estado;
@@ -62,5 +63,8 @@ class Oficio {
  @Id Integer id;
  String nombre;
  boolean activo;
+ @Column(name="categoria_id") Integer categoriaId;
+ @Column(name="es_general") boolean general;
+ String especialidad;
  protected Oficio(){}
 }

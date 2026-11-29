@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 record LoginInput(@NotBlank @Email String email,@NotBlank String password){}
+record AdminChallengeInput(@NotNull UUID challenge_id){}
 record UnlockInput(@NotBlank @Email String email,@NotBlank @Pattern(regexp="[0-9]{6}") String codigo){}
 record AccountState(UUID id,String email,String rol,boolean activo,boolean bloqueado,int intentos){}
 
@@ -129,7 +130,7 @@ class AuthController {
    if (result.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()))) {
     UUID id=UUID.fromString(tokens.path("user").path("id").asText());
     UUID challenge=adminOtp.begin(id,body.email().trim().toLowerCase(Locale.ROOT));
-    return Map.of("requires_admin_otp",true,"challenge_id",challenge.toString(),"expires_in",600);
+    return Map.of("requires_admin_otp",true,"challenge_id",challenge.toString(),"expires_in",300,"resend_in",120);
    }
    return Map.of("access_token",tokens.path("access_token").asText(),
     "refresh_token",tokens.path("refresh_token").asText(),"token_type","bearer");
@@ -139,6 +140,24 @@ class AuthController {
  @PostMapping("/api/auth/admin/verify")
  Map<String,Object> verifyAdmin(@Valid @RequestBody AdminOtpInput body){
   return adminOtp.verify(body.challenge_id(),body.codigo());
+ }
+ @PostMapping("/api/auth/admin/resend")
+ Map<String,Object> resendAdmin(@Valid @RequestBody AdminChallengeInput body){
+  UUID challenge=adminOtp.resend(body.challenge_id());
+  return Map.of("challenge_id",challenge,"expires_in",300,"resend_in",120);
+ }
+ @PostMapping("/api/auth/admin/renew")
+ Map<String,Object> renewAdmin(JwtAuthenticationToken token){
+  UUID uid=UUID.fromString(token.getName());
+  String email=jdbc.queryForObject("SELECT lower(email) FROM auth.users WHERE id=?",String.class,uid);
+  UUID challenge=adminOtp.begin(uid,email);
+  return Map.of("challenge_id",challenge,"expires_in",300,"resend_in",120);
+ }
+ @GetMapping("/api/auth/admin/status")
+ Map<String,Object> adminStatus(JwtAuthenticationToken token){
+  UUID sid=UUID.fromString(token.getToken().getClaimAsString("session_id"));
+  Long remaining=jdbc.queryForObject("SELECT greatest(0, floor(extract(epoch from (verificado_en+interval '10 minutes'-clock_timestamp()))))::bigint FROM public.admin_verified_sessions WHERE session_id=? AND usuario_id=?",Long.class,sid,UUID.fromString(token.getName()));
+  return Map.of("remaining_seconds",remaining==null?0:remaining);
  }
  @PostMapping("/api/auth/desbloquear")
  Map<String,Object> unlock(@Valid @RequestBody UnlockInput body){

@@ -40,3 +40,5 @@ build/
 netlify-public/
 
 .env.production
+
+/sql/

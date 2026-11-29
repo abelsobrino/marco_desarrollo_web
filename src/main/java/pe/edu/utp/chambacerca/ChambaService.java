@@ -31,8 +31,9 @@ public class ChambaService {
  @Transactional
  public Map<String,Object> publish(UUID uid, PublicacionRequest input){
   if(!perfiles.existsById(uid))throw notFound();
-  if(!oficios.existsById(input.oficio_id())||!distritos.existsById(input.distrito_id()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Oficio o distrito inválido");
-  Publicacion job=new Publicacion();job.id=UUID.randomUUID();job.clienteId=uid;job.titulo=input.titulo().trim();job.descripcion=input.descripcion().trim();job.oficioId=input.oficio_id();job.distritoId=input.distrito_id();job.fecha=input.fecha();job.pago=input.pago();job.modalidadPago=input.modalidad_pago();job.estado="abierta";
+  CatalogRules.validate(jdbc,input.oficio_id(),input.distrito_id());
+  JobDeadline.requireFuture(input.fecha(),input.hora_requerida());
+  Publicacion job=new Publicacion();job.id=UUID.randomUUID();job.clienteId=uid;job.titulo=input.titulo().trim();job.descripcion=input.descripcion().trim();job.oficioId=input.oficio_id();job.distritoId=input.distrito_id();job.fecha=input.fecha();job.horaRequerida=input.hora_requerida();job.pago=input.pago();job.modalidadPago=input.modalidad_pago();job.estado="abierta";
   publicaciones.saveAndFlush(job);
   var images=input.imagen_paths()==null?java.util.List.<String>of():input.imagen_paths();
   for(String path:images){
@@ -44,7 +45,7 @@ public class ChambaService {
   catch(com.fasterxml.jackson.core.JsonProcessingException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Imágenes inválidas");}
   return Map.of("id",job.id,"estado",job.estado);
  }
- public List<Map<String,Object>> openJobs(){return publicaciones.findByEstadoAndFechaGreaterThanEqualOrderByFechaAsc("abierta",LocalDate.now(ZoneId.of("America/Lima"))).stream().limit(100).map(j->Map.<String,Object>of("id",j.id,"titulo",j.titulo,"descripcion",j.descripcion,"fecha",j.fecha.toString(),"pago",j.pago,"modalidad_pago",j.modalidadPago,"oficio_id",j.oficioId,"distrito_id",j.distritoId,"estado",j.estado)).toList();}
+ public List<Map<String,Object>> openJobs(){return jdbc.queryForList("select id,titulo,descripcion,fecha::text as fecha,to_char(hora_requerida,'HH24:MI') as hora_requerida,pago,modalidad_pago,oficio_id,distrito_id,estado from public.publicaciones where estado='abierta' and "+JobDeadline.OPEN_SQL+" order by fecha,hora_requerida nulls last,id limit 100");}
  public Map<String,Object> agenda(UUID uid, LocalDate desde, LocalDate hasta){
   if(desde.isAfter(hasta)||desde.plusDays(31).isBefore(hasta))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Consulta como máximo 31 días");
   var reservas=jdbc.queryForList("""

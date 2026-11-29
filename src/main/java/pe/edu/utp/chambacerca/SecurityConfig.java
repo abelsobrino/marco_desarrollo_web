@@ -46,7 +46,7 @@ public class SecurityConfig {
  @Bean PasswordEncoder passwordEncoder(){return new BCryptPasswordEncoder(12);}
  @Bean @Order(1)
  SecurityFilterChain publicFilterChain(HttpSecurity http) throws Exception {
-  return http.securityMatcher("/api/auth/login","/api/auth/admin/verify","/api/auth/desbloquear","/api/health", "/api/registro-dni", "/actuator/health", "/", "/index.html", "/css/**", "/js/**", "/vistas/**", "/img/**", "/favicon.ico", "/api/catalogos/**", "/api/publicaciones/abiertas", "/api/resenas/*", "/api/perfiles/*/publico")
+  return http.securityMatcher("/api/auth/login","/api/auth/admin/verify","/api/auth/admin/resend","/api/auth/desbloquear","/api/health", "/api/registro-dni", "/actuator/health", "/", "/index.html", "/css/**", "/js/**", "/vistas/**", "/img/**", "/vendor/**", "/favicon.ico", "/api/catalogos/**", "/catalogo", "/api/publicaciones/abiertas", "/api/resenas/*", "/api/perfiles/*/publico")
    .csrf(c->c.disable()).cors(Customizer.withDefaults())
    .authorizeHttpRequests(r->r.anyRequest().permitAll()).build();
  }
@@ -56,6 +56,9 @@ public class SecurityConfig {
    .sessionManagement(s->s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
    .authorizeHttpRequests(r->r
     .requestMatchers(HttpMethod.OPTIONS,"/**").permitAll()
+    .requestMatchers("/api/auth/admin/renew","/api/auth/admin/status").hasAnyRole("ADMIN","ADMIN_REAUTH")
+    .requestMatchers("/api/permisos/**").hasAnyRole("CLIENTE","TRABAJADOR")
+    .requestMatchers("/api/sesion/actividad").hasAnyRole("CLIENTE","TRABAJADOR","ADMIN","ADMIN_REAUTH")
     .requestMatchers("/admin/**","/api/admin/**").hasRole("ADMIN")
     .requestMatchers("/cliente/**","/contratador/**","/api/cliente/**").hasRole("CLIENTE")
     .requestMatchers("/trabajador/**","/api/trabajador/**").hasRole("TRABAJADOR")
@@ -79,6 +82,20 @@ public class SecurityConfig {
     (rs,n)->new Object[]{rs.getString(1),rs.getBoolean(2),rs.getBoolean(3)},userId);
    if(matches.size()!=1 || !(Boolean)matches.get(0)[1] || (Boolean)matches.get(0)[2])
     throw new BadCredentialsException("Cuenta sin permiso o bloqueada");
+   UUID activitySid;
+   try { activitySid=UUID.fromString(jwt.getClaimAsString("session_id")); }
+   catch(Exception ex){throw new BadCredentialsException("Sesión inválida");}
+   // La actividad de fondo no extiende el acceso: solo /api/sesion/actividad lo hace.
+   jdbc.update("""
+    INSERT INTO public.cc_session_activity(session_id,usuario_id,last_activity)
+    SELECT id,user_id,created_at FROM auth.sessions WHERE id=? AND user_id=? AND created_at>clock_timestamp()-interval '20 minutes'
+    ON CONFLICT(session_id) DO NOTHING
+    """,activitySid,userId);
+   Boolean activeSession=jdbc.queryForObject("""
+    SELECT EXISTS(SELECT 1 FROM public.cc_session_activity a JOIN auth.sessions s ON s.id=a.session_id
+      WHERE a.session_id=? AND a.usuario_id=? AND s.user_id=? AND a.last_activity+interval '20 minutes'>clock_timestamp())
+    """,Boolean.class,activitySid,userId,userId);
+   if(!Boolean.TRUE.equals(activeSession))throw new BadCredentialsException("Sesión vencida por inactividad");
    String role=(String)matches.get(0)[0];
    if(!java.util.Set.of("ADMIN","CLIENTE","TRABAJADOR").contains(role))
     throw new BadCredentialsException("Rol no válido");
@@ -93,6 +110,8 @@ public class SecurityConfig {
       WHERE a.session_id=? AND a.usuario_id=? AND s.user_id=?)
       """,Boolean.class,uuid,userId,userId);
     if(!Boolean.TRUE.equals(verified))throw new BadCredentialsException("Segundo factor requerido");
+    Boolean fresh=jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM public.admin_verified_sessions WHERE session_id=? AND usuario_id=? AND verificado_en+interval '10 minutes'>clock_timestamp())",Boolean.class,uuid,userId);
+    if(!Boolean.TRUE.equals(fresh))return java.util.List.of(new SimpleGrantedAuthority("ROLE_ADMIN_REAUTH"));
    }
    // Rol ADMIN estricto y exclusivo. Las cuentas de usuarios comunes obtienen
    // las dos capacidades; el modo visible se selecciona desde el frontend.
@@ -106,7 +125,8 @@ public class SecurityConfig {
   String issuer=base.replaceAll("/+$","")+"/auth/v1";
   NimbusJwtDecoder asymmetric=NimbusJwtDecoder.withJwkSetUri(issuer+"/.well-known/jwks.json").build();
   OAuth2TokenValidator<Jwt> audience = jwt -> jwt.getAudience().contains("authenticated") ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token","Audiencia no permitida",null));
-  OAuth2TokenValidator<Jwt> validator=new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer),audience);
+  OAuth2TokenValidator<Jwt> lifetime = jwt -> jwt.getIssuedAt()!=null && jwt.getExpiresAt()!=null && jwt.getExpiresAt().isAfter(Instant.now()) && jwt.getIssuedAt().plus(Duration.ofMinutes(15)).isAfter(Instant.now()) ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token","Token vencido",null));
+  OAuth2TokenValidator<Jwt> validator=new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(issuer),audience,lifetime);
   asymmetric.setJwtValidator(validator);
   NimbusJwtDecoder hmac=null;
   if(secret!=null && !secret.isBlank()){
@@ -146,7 +166,8 @@ public class SecurityConfig {
     || parsed.getNotBeforeTime()!=null && parsed.getNotBeforeTime().after(new java.util.Date())
     || !parsed.getAudience().contains("authenticated") || !id.equals(parsed.getSubject()))
     throw new JwtException("Token inválido");
-   Instant issued=parsed.getIssueTime()==null?Instant.now():parsed.getIssueTime().toInstant();
+   Instant issued=parsed.getIssueTime()==null?Instant.EPOCH:parsed.getIssueTime().toInstant();
+   if(!issued.plus(Duration.ofMinutes(15)).isAfter(Instant.now()))throw new JwtException("Token vencido");
    return new Jwt(token,issued,parsed.getExpirationTime().toInstant(),
     Map.of("alg",SignedJWT.parse(token).getHeader().getAlgorithm().getName()),
     Map.of("sub",id,"iss",issuer,"aud",parsed.getAudience(),"role","authenticated","session_id",parsed.getStringClaim("session_id") == null ? "" : parsed.getStringClaim("session_id")));
@@ -157,7 +178,7 @@ public class SecurityConfig {
   CorsConfiguration c=new CorsConfiguration();
   c.setAllowedOrigins(Arrays.stream(origins.split(",")).map(String::trim).toList());
   c.setAllowedMethods(java.util.List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS"));
-  c.setAllowedHeaders(java.util.List.of("Authorization","Content-Type"));
+  c.setAllowedHeaders(java.util.List.of("Authorization","Content-Type","X-Operation-Permit"));
   c.setMaxAge(3600L);
   UrlBasedCorsConfigurationSource source=new UrlBasedCorsConfigurationSource();source.registerCorsConfiguration("/**",c);return source;
  }

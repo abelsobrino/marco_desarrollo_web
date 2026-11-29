@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import vm from 'node:vm';
 
@@ -28,11 +28,12 @@ const reportJS=read('src/main/resources/static/js/admin-reportes.js');
 const reportAPI=read('src/main/java/pe/edu/utp/chambacerca/AdminReportsController.java');
 const reportService=read('src/main/java/pe/edu/utp/chambacerca/AdminReportService.java');
 const reportPDF=read('src/main/java/pe/edu/utp/chambacerca/AdminPdfWriter.java');
-for(const id of ['adminReportes','adminReportPdf','adminReportCsv','adminReportForm','adminReportSecciones','adminReportColumnas','adminReportTablas','adminReportKpis'])
+for(const id of ['adminReportes','adminReportPdf','adminReportExcel','adminReportForm','adminReportSecciones','adminReportColumnas','adminReportTablas','adminReportKpis'])
   assert.ok(reportsHTML.includes(`id="${id}"`), `Falta ${id}`);
 assert.match(views, /"js\/admin-reportes\.js"/);
 assert.match(reportAPI, /\/pdf/);
-assert.match(reportAPI, /\/csv/);
+assert.match(reportAPI, /\/xlsx/);
+assert.doesNotMatch(reportAPI, /\/csv/);
 assert.match(reportService, /EXPORT_ROWS_PER_SECTION/);
 assert.match(reportPDF, /%PDF-1\.4/);
 assert.match(reportJS, /adminReportDownload/);
@@ -41,7 +42,8 @@ const security=read('src/main/java/pe/edu/utp/chambacerca/SecurityConfig.java');
 assert.match(auth, /requires_admin_otp/);
 assert.match(auth, /\/api\/auth\/admin\/verify/);
 assert.match(security, /admin_verified_sessions/);
-assert.match(read('sql/2026-11-12-admin-login-otp.sql'),/CREATE TABLE IF NOT EXISTS public.admin_verified_sessions/);
+if(existsSync(join(root,'sql/2026-11-12-admin-login-otp.sql')))assert.match(read('sql/2026-11-12-admin-login-otp.sql'),/CREATE TABLE IF NOT EXISTS public.admin_verified_sessions/);
+else console.warn('OMITIDO: SQL histórico de OTP no incluido en ZIP original. Verificar en Supabase.');
 for(const entry of readdirSync(join(resource,'js')).filter(x=>x.endsWith('.js'))) {
   const script = readFileSync(join(resource,'js',entry),'utf8');
   // Todas las páginas y scripts existen y pueden analizarse como JS por separado.

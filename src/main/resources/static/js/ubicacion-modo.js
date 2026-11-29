@@ -58,7 +58,7 @@ $("#gps").onclick = () =>
     notice(
       `Distrito sugerido: ${match.nombre}. Verifica la selección antes de buscar.`,
     );
-    await search();
+    await search(true);
   }, $("#gps"));
 
 async function chooseMode(choice) {
@@ -103,18 +103,9 @@ async function chooseMode(choice) {
   $("#verTrabajadores").classList.toggle("primary", hiring);
   $("#verTrabajos").classList.toggle("primary", !hiring);
 
-  const oficioSelect = $("#filtros [name=oficio]");
-
-  if (hiring) {
-    fillSelect(oficioSelect, catalogs.oficios, "Todos los oficios");
-  } else {
-    const misOficios = catalogs.oficios.filter((o) =>
-      userSkills.includes(Number(o.id)),
-    );
-
-    fillSelect(oficioSelect, misOficios, "Todos mis oficios");
-  }
-
+  const filter = $('#filtros');
+  filter.elements.categoria.value='';
+  configureCategory(filter);
   await view("explorar");
 }
 document

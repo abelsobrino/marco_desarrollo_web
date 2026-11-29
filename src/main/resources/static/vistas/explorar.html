@@ -28,11 +28,9 @@
 <button class="primary" id="verTrabajadores"><i class="fa-solid fa-users" aria-hidden="true"></i> 
           Trabajadores disponibles</button><button id="verTrabajos"><i class="fa-solid fa-briefcase" aria-hidden="true"></i> Trabajos publicados</button>
 </div>
+<div class="category-section"><div class="category-heading"><h2>Explora por categoría</h2><span class="muted">Elige un rubro o consulta todos</span></div><div class="category-grid" id="categoryTiles" aria-label="Categorías de servicios"></div></div>
 <form class="filters" id="filtros">
-<label>
-          Oficio
-          <select name="oficio"></select>
-</label>
+<label>Categoría<select name="categoria"></select></label><label>Especialidad (opcional)<select name="oficio"></select></label>
 <label>
           Distrito
           <select name="distrito"></select>
@@ -51,5 +49,5 @@
         Cobertura inicial: 10 distritos de Lima. Puedes elegir el distrito
         manualmente.
       </p>
-<div class="grid" id="resultados"></div>
+<div class="results-header"><h2 id="resultsTitle">Resultados</h2><span id="resultsCount" role="status" class="muted"></span></div><div class="grid" id="resultados"></div>
 </section>

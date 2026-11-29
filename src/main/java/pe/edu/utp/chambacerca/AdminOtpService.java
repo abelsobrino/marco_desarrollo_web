@@ -31,7 +31,7 @@ record AdminOtpInput(@NotNull UUID challenge_id, @NotBlank @Pattern(regexp="[0-9
  */
 @Service
 class AdminOtpService {
- private static final Duration OTP_WINDOW = Duration.ofMinutes(10);
+ private static final Duration OTP_WINDOW = Duration.ofMinutes(5);
  private final JdbcTemplate jdbc;
  private final ObjectMapper json;
  private final String authUrl, publishableKey;
@@ -50,12 +50,16 @@ class AdminOtpService {
  UUID begin(UUID userId, String email) {
   if (publishableKey == null || publishableKey.isBlank())
    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Falta configuración de Supabase");
+  // Serializar envíos por usuario, incluyendo nuevos intentos de login.
+  jdbc.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))", (rs,n)->true, userId.toString());
+  Boolean cooldown=jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM public.admin_login_challenges WHERE usuario_id=? AND creado_en>clock_timestamp()-interval '2 minutes')",Boolean.class,userId);
+  if(Boolean.TRUE.equals(cooldown))throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Espera dos minutos desde el último envío del código");
   // Invalidar intentos previos de este usuario; sólo el último desafío se acepta.
   jdbc.update("DELETE FROM public.admin_login_challenges WHERE usuario_id=?", userId);
   UUID challengeId = UUID.randomUUID();
   jdbc.update("""
    INSERT INTO public.admin_login_challenges(id,usuario_id,vence_en)
-   VALUES(?,?,now() + interval '10 minutes')
+   VALUES(?,?,now() + interval '5 minutes')
    """, challengeId, userId);
   try {
    // create_user=false: este endpoint NUNCA crea un usuario nuevo.
@@ -77,6 +81,18 @@ class AdminOtpService {
   }
  }
 
+ @Transactional
+ UUID resend(UUID id) {
+  var rows=jdbc.query("""
+   SELECT c.usuario_id,lower(u.email) FROM public.admin_login_challenges c
+   JOIN auth.users u ON u.id=c.usuario_id JOIN public.app_user_roles r ON r.usuario_id=c.usuario_id
+   WHERE c.id=? AND NOT c.consumido AND c.creado_en>now()-interval '30 minutes'
+    AND r.rol='ADMIN' AND r.activo AND NOT r.bloqueado_login
+   """,(rs,n)->Map.entry((UUID)rs.getObject(1),rs.getString(2)),id);
+  if(rows.size()!=1)throw invalidCode();
+  return begin(rows.get(0).getKey(),rows.get(0).getValue());
+ }
+
  @Transactional(noRollbackFor = ResponseStatusException.class)
  Map<String, Object> verify(UUID challengeId, String code) {
   var rows = jdbc.query("""
@@ -91,7 +107,7 @@ class AdminOtpService {
      rs.getInt(4),rs.getBoolean(5),rs.getBoolean(6),rs.getBoolean(7),rs.getString(8)), challengeId);
   if (rows.size() != 1) throw invalidCode();
   Challenge c = rows.get(0);
-  if (c.consumed() || c.attempts() >= 3 || c.deadline().isBefore(OffsetDateTime.now()) ||
+  if (c.consumed() || c.attempts() >= 3 || !c.deadline().isAfter(OffsetDateTime.now()) ||
       !c.active() || c.locked() || !"ADMIN".equals(c.role())) throw invalidCode();
   try {
    HttpResponse<String> response = call("/verify", Map.of(
@@ -118,7 +134,7 @@ class AdminOtpService {
     """, sessionId, c.userId(), sessionId, c.userId());
    if (inserted != 1) throw invalidCode();
    jdbc.update("UPDATE public.admin_login_challenges SET consumido=true WHERE id=?",challengeId);
-   return Map.of("access_token",token,"refresh_token",refresh,"token_type","bearer");
+   return Map.of("access_token",token,"refresh_token",refresh,"token_type","bearer","admin_expires_in",600);
   } catch (ResponseStatusException ex) { throw ex; }
     catch (InterruptedException ex) { Thread.currentThread().interrupt();throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"Error de verificación"); }
     catch (Exception ex) { throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,"No se pudo validar el segundo factor"); }

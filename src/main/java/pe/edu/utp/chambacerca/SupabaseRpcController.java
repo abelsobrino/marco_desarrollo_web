@@ -43,6 +43,8 @@ class SupabaseRpcController {
     UUID applicant=UUID.fromString(principal.getName());
     Boolean own=jdbc.queryForObject("select exists(select 1 from public.publicaciones where id=? and cliente_id=?)",Boolean.class,id,applicant);
     if(Boolean.TRUE.equals(own))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"No puedes postularte a tu propio trabajo");
+    Boolean open=jdbc.queryForObject("select exists(select 1 from public.publicaciones where id=? and estado='abierta' and "+JobDeadline.OPEN_SQL+")",Boolean.class,id);
+    if(!Boolean.TRUE.equals(open))throw new ResponseStatusException(HttpStatus.CONFLICT,"La solicitud ya venció o no está disponible");
    }catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Publicación inválida");}
   }
   try {

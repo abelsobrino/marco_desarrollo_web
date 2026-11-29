@@ -15,8 +15,9 @@ record PublicacionRequest(
  @NotBlank @Size(min=20,max=4000) String descripcion,
  @NotNull Integer oficio_id,
  @NotNull Integer distrito_id,
- @NotNull @FutureOrPresent LocalDate fecha,
- @NotNull @DecimalMin("0.01") BigDecimal pago,
+ @NotNull LocalDate fecha,
+ LocalTime hora_requerida,
+ @NotNull @DecimalMin("0.01") @DecimalMax("99999999.99") BigDecimal pago,
  @NotNull @Pattern(regexp="Por trabajo|Por día|Por hora") String modalidad_pago,
  boolean precio_negociable,
  @Size(max=3) List<@Size(max=250) String> imagen_paths

@@ -4,7 +4,7 @@ const read=(name)=>readFileSync(new URL('../src/main/resources/static/js/'+name,
 const nav=read('navegacion.js');
 const msgs=read('mensajes.js');
 const sec=readFileSync(new URL('../src/main/java/pe/edu/utp/chambacerca/SecurityConfig.java',import.meta.url),'utf8');
-assert.match(nav,/const userCanUseInbox = !!user && \['CLIENTE', 'TRABAJADOR'\]\.includes\(appRole\)/);
+assert.match(nav,/const userCanUseInbox = !recoverySession && !!user && \['CLIENTE', 'TRABAJADOR'\]\.includes\(appRole\)/);
 assert.match(nav,/else if \(!inboxTimer\)/);
 assert.match(msgs,/\!\['CLIENTE', 'TRABAJADOR'\]\.includes\(appRole\)\) return/);
 assert.doesNotMatch(msgs,/useSupabaseFallback\(/);

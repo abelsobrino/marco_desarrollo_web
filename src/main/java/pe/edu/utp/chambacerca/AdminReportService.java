@@ -58,14 +58,14 @@ class AdminReportService {
     LEFT JOIN public.perfiles p ON p.id=r.usuario_id WHERE r.rol IN ('CLIENTE','TRABAJADOR')
     ""","u.created_at DESC","u.created_at","lower(coalesce(p.nombre,'')||' '||coalesce(u.email,''))",null,null,"r.rol"));
   d.put("oficios",def("oficios","Catálogo y demanda de oficios","Oficios activos, especialistas, solicitudes y finalizaciones.",
-    "oficio=Oficio;estado=Estado;profesionales=Profesionales;trabajos=Trabajos;finalizados=Finalizados;ayudantes=Ayudantes;id=ID", """
-    SELECT o.id::text id,o.nombre oficio,CASE WHEN o.activo THEN 'Activo' ELSE 'Inactivo' END estado,
+    "categoria=Categoría;oficio=Oficio;estado=Estado;profesionales=Profesionales;trabajos=Trabajos;finalizados=Finalizados;ayudantes=Ayudantes;id=ID", """
+    SELECT o.id::text id,c.nombre categoria,o.nombre oficio,CASE WHEN NOT g.activo THEN 'Categoría inactiva' WHEN o.activo THEN 'Activo' ELSE 'Inactivo' END estado,
       (SELECT count(*) FROM public.perfil_oficios po WHERE po.oficio_id=o.id) profesionales,
       (SELECT count(*) FROM public.publicaciones p WHERE p.oficio_id=o.id) trabajos,
       (SELECT count(*) FROM public.publicaciones p WHERE p.oficio_id=o.id AND p.estado='finalizada') finalizados,
       (SELECT count(*) FROM public.ayudantes a WHERE a.oficio_id=o.id) ayudantes
-    FROM public.oficios o WHERE 1=1
-    ""","o.nombre ASC",null,"lower(o.nombre)",null,"o.id",null));
+    FROM public.oficios o JOIN public.categorias_oficio c ON c.id=o.categoria_id JOIN public.oficios g ON g.categoria_id=c.id AND g.es_general WHERE 1=1
+    ""","c.nombre ASC,o.nombre ASC",null,"lower(c.nombre||' '||o.nombre)",null,"o.id",null));
   d.put("trabajos",def("trabajos","Trabajos y contrataciones","Solicitudes realizadas, pendientes y canceladas, con presupuesto y responsables.",
     "titulo=Trabajo;oficio=Oficio;distrito=Distrito;cliente=Contratador;trabajador=Trabajador;estado=Estado;resultado=Resultado;fecha=Fecha del servicio;pago=Presupuesto S/;postulaciones=Postulaciones;negociable=Negociable;registro=Publicado;id=ID", """
     SELECT p.id::text id,p.titulo,coalesce(o.nombre,'Sin oficio') oficio,coalesce(d.nombre,'Sin distrito') distrito,
@@ -226,7 +226,7 @@ class AdminReportService {
   if(preview)warnings.add("Vista previa de hasta "+PREVIEW_ROWS+" registros por sección; la exportación vuelve a consultar los datos.");
   if(!search.isBlank())warnings.add("La búsqueda se aplica solo a las secciones que contienen texto identificable.");
   if(!estado.isBlank())warnings.add("El filtro de estado se aplica a trabajos, ayudantes y trabajos externos.");
-  warnings.add("Privacidad: las cuentas ADMIN y sus correos no se incluyen en los reportes (tampoco en PDF ni CSV).");
+  warnings.add("Privacidad: las cuentas ADMIN y sus correos no se incluyen en los reportes (tampoco en PDF ni Excel).");
   if(!role.isBlank())warnings.add("El filtro se refiere al modo elegido al registrarse, no limita las actividades que puede realizar cada persona.");
   if(oficio!=null)warnings.add("El filtro de oficio se aplica a oficios, trabajos, ayudantes y postulaciones.");
   String title=safeTitle(params.get("titulo"),categories.size()==1?DEFINITIONS.get(categories.get(0)).title():"General de ChambaCerca");

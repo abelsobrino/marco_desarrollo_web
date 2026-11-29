@@ -5,11 +5,11 @@ import {readFileSync} from 'node:fs';
 const script=readFileSync(new URL('../src/main/resources/static/js/ubicacion-modo.js',import.meta.url),'utf8');
 function ctxFor(role){
   const elements=new Map();const seen=[];let persisted=null;
-  function element(key){if(!elements.has(key))elements.set(key,{hidden:false,innerHTML:'',textContent:'',classList:{toggle(){}},value:'',onclick:null});return elements.get(key);}
+  function element(key){if(!elements.has(key))elements.set(key,{hidden:false,innerHTML:'',textContent:'',classList:{toggle(){}},value:'',onclick:null,elements:{categoria:{value:''}}});return elements.get(key);}
   const ctx=vm.createContext({
     user:{id:'test-user'},appRole:role,mode:'trabajadores',userSkills:[],catalogs:{oficios:[]},
     $:element,document:{querySelectorAll(){return [];}},
-    saveMode(x){persisted=x;},fillSelect(){},
+    saveMode(x){persisted=x;},fillSelect(){},configureCategory(){},
     async view(x){seen.push(x);},async search(){},run(fn){return fn();},
     requireDB(){},notice(){},navigator:{},window:{},
     URL,URLSearchParams,AbortSignal,

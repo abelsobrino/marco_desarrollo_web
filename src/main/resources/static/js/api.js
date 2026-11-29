@@ -8,13 +8,19 @@ async function verifySpringSession() {
  // Un error de permisos debe impedir el acceso, no cambiar de proveedor.
  await loadAppRole();
 }
-async function apiRequest(path, { method = "GET", body } = {}) {
+async function apiRequest(path, { method = "GET", body, permit } = {}) {
   if (!apiEnabled()) throw new Error("No se detectó la URL del backend. Abre la web desde Spring Boot (localhost:8080) o publica Netlify con el proxy /api configurado.");
   const config = window.CHAMBACERCA_CONFIG;
-  const session = db ? (await db.auth.getSession()).data.session : null;
+  let session = db ? (await db.auth.getSession()).data.session : null;
+  if(session?.access_token && !['/api/auth/login','/api/auth/admin/verify','/api/auth/admin/resend','/api/auth/desbloquear','/api/registro-dni'].includes(path)){
+    // El servidor limita la edad del JWT a 15 min. Renovar antes de ese límite.
+    let issued=0;try{const part=session.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');issued=Number(JSON.parse(atob(part)).iat||0);}catch(_){}
+    if(issued&&Date.now()/1000-issued>=870){const refreshed=await db.auth.refreshSession();if(refreshed.error)throw new Error('Tu sesión venció. Inicia sesión nuevamente.');session=refreshed.data.session;}
+  }
   if (!path.startsWith("/api/auth/") && path !== "/api/registro-dni" && !session?.access_token && !["/api/catalogos/distritos","/api/catalogos/oficios","/api/publicaciones/abiertas"].includes(path) && !/^\/api\/(?:resenas\/|perfiles\/[^/]+\/publico$)/.test(path)) throw new Error("Debes iniciar sesión para continuar.");
   const headers = { "Accept": "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (permit) headers["X-Operation-Permit"] = permit;
   const publicRequest = method === "GET" && (
     path.startsWith("/api/catalogos/") || path === "/api/publicaciones/abiertas" ||
     path.startsWith("/api/resenas/") || /^\/api\/perfiles\/[^/]+\/publico$/.test(path)
@@ -28,12 +34,13 @@ async function apiRequest(path, { method = "GET", body } = {}) {
   } catch (_) { throw new Error("No se pudo conectar con Spring Boot. Comprueba que está ejecutándose en el puerto 8080."); }
   if (response.status === 204) return null;
   const kind = response.headers.get('content-type') || '';
-  if (!kind.includes('json') && path.startsWith('/api/')) {
+  if (response.ok && !kind.includes('json') && path.startsWith('/api/')) {
     throw new Error('La ruta API no está conectada a Spring Boot. En local abre http://localhost:8080; en Netlify activa el proxy /api con CHAMBACERCA_BACKEND_URL y publica de nuevo.');
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    if (response.status === 401 && method === 'GET' && db) {
+    if ((response.status===401||response.status===403)&&path.startsWith('/api/admin/')&&appRole==='ADMIN') { const status=await apiRequest('/api/auth/admin/status').catch(()=>null); if(status?.remaining_seconds===0)void lockAdmin(); }
+    if (response.status === 401 && method === 'GET' && session?.access_token && db) {
       const refreshed = await db.auth.refreshSession().catch(() => ({ data: null, error: true }));
       const newToken = refreshed.data?.session?.access_token;
       if (newToken && newToken !== session?.access_token) {

@@ -49,7 +49,7 @@ async function adminReportEnsure() {
       e.preventDefault();run(adminReportPreview,$('#adminReportVista'));
     });
     $('#adminReportPdf').onclick=()=>run(()=>adminReportDownload('pdf'),$('#adminReportPdf'));
-    $('#adminReportCsv').onclick=()=>run(()=>adminReportDownload('csv'),$('#adminReportCsv'));
+    $('#adminReportExcel').onclick=()=>run(()=>adminReportDownload('xlsx'),$('#adminReportExcel'));
     $('#adminReportImprimir').onclick=()=>run(adminReportOpenPrint,$('#adminReportImprimir'));
     $('#adminReportActualizar').onclick=()=>run(adminReportPreview,$('#adminReportActualizar'));
     for(const input of $('#adminReportForm').querySelectorAll('input,select,textarea')){
@@ -136,7 +136,7 @@ function adminReportRender(data){
       <p class="admin-report-scroll-hint"><i class="fa-solid fa-arrows-left-right"></i> Desliza horizontalmente para ver todas las columnas. En el PDF se distribuyen en páginas sin cortar los datos.</p>
       <div class="admin-report-table-wrap" tabindex="0" aria-label="Tabla de ${esc(s.title)}. Usa desplazamiento horizontal para ver más columnas"><table class="admin-report-table"><thead><tr>${columns.map(c=>`<th>${esc(c.label)}</th>`).join('')}</tr></thead>
       <tbody>${s.rows.length?s.rows.map(row=>`<tr>${columns.map(c=>`<td>${esc(adminReportFormat(row[c.key]))}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${columns.length}">Sin registros con estos filtros.</td></tr>`}</tbody></table></div>
-      <p class="admin-report-table-note">${s.total>12?'Se muestran los primeros 12 registros. Descarga el PDF/CSV para obtener el detalle filtrado.':'Se muestran todos los registros encontrados.'}</p></section>`;
+      <p class="admin-report-table-note">${s.total>12?'Se muestran los primeros 12 registros. Descarga el PDF/Excel para obtener el detalle filtrado.':'Se muestran todos los registros encontrados.'}</p></section>`;
   }).join('');
   $('#adminReportAvisos').innerHTML=(data.warnings||[]).map(x=>`<p><i class="fa-solid fa-circle-info"></i> ${esc(x)}</p>`).join('');
 }
@@ -158,10 +158,11 @@ async function adminReportFetchFile(extension){
   let response;
   try {
     response=await fetch(`${base}/api/admin/informes/${extension}?${params.toString()}`,{
-      headers:{Authorization:`Bearer ${session.access_token}`,Accept:extension==='pdf'?'application/pdf':'text/csv'}
+      headers:{Authorization:`Bearer ${session.access_token}`,Accept:extension==='pdf'?'application/pdf':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}
     });
   }catch(_){throw new Error('No hay conexión con Spring Boot para generar el informe.');}
   if(!response.ok){
+    if(response.status===401||response.status===403){const status=await apiRequest('/api/auth/admin/status').catch(()=>null);if(status?.remaining_seconds===0)void lockAdmin();}
     const detail=await response.json().catch(()=>({}));
     throw new Error(detail.error||detail.detail||`No se pudo generar el informe (HTTP ${response.status}).`);
   }
@@ -179,7 +180,7 @@ async function adminReportDownload(extension){
   link.href=url;link.download=name;
   document.body.appendChild(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
-  notice(extension==='pdf'?'PDF generado. Ábrelo para revisarlo o imprimirlo.':'CSV descargado. Puedes abrirlo en Excel.');
+  notice(extension==='pdf'?'PDF generado. Ábrelo para revisarlo o imprimirlo.':'Excel (.xlsx) descargado con hojas organizadas.');
 }
 async function adminReportOpenPrint(){
   // La ventana debe abrirse dentro del clic del usuario para que el navegador no bloquee el PDF.

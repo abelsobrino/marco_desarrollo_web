@@ -11,19 +11,22 @@ function updatePublishLabels(){
 onSubmit("#publicacionForm", async (f, form) => {
   requireUser();
   if(!['CLIENTE','TRABAJADOR'].includes(appRole))throw new Error('El administrador no puede publicar.');
+  const scope=permitScope(), permit=permitHeader(scope);
   const nuevaPublicacion = {
     titulo: String(f.get("titulo")).trim(),
     descripcion: String(f.get("descripcion")).trim(),
     oficio_id: Number(f.get("oficio_id")),
     distrito_id: Number(f.get("distrito_id")),
     fecha: f.get("fecha"),
+    hora_requerida: f.get("hora_requerida") || null,
     pago: Number(f.get("pago")),
     modalidad_pago: f.get("modalidad_pago"),
     precio_negociable: f.has('precio_negociable'),
     imagen_paths: []
   };
+  if (solicitudVencida(nuevaPublicacion)) throw new Error("La fecha u hora de la solicitud ya pasó.");
   if(mode==='trabajos'){
-    await apiRequest('/api/trabajador/ayudantes',{method:'POST',body:nuevaPublicacion});
+    try{await apiRequest('/api/trabajador/ayudantes',{method:'POST',body:nuevaPublicacion,permit});}catch(e){if(e.status===403)clearPermit(scope);throw e;}
     notice('Búsqueda de ayudante publicada.');
   }else{
     const files=Array.from($('#imagenesReferencia').files || []);
@@ -39,14 +42,17 @@ onSubmit("#publicacionForm", async (f, form) => {
         uploaded.push(path);
       }
       nuevaPublicacion.imagen_paths=uploaded;
-      await apiRequest('/api/publicaciones',{method:'POST',body:nuevaPublicacion});
+      await apiRequest('/api/publicaciones',{method:'POST',body:nuevaPublicacion,permit});
     }catch(error){
+      if(error.status===403)clearPermit(scope);
       if(uploaded.length)await db.storage.from('referencias').remove(uploaded).catch(()=>{});
       throw error;
     }
     notice('Trabajo publicado.');
   }
+  clearPermit(scope);
   form.reset();
+  configureCategory(form);
   await view('panel');
 });
 $("#publicacionForm [name=fecha]").min = today();
@@ -128,6 +134,20 @@ function etiquetaEstado(value) {
   const text = String(value || "").toLowerCase();
   return labels[text] || (text ? text.charAt(0).toUpperCase() + text.slice(1) : "Sin estado");
 }
+function vencimientoSolicitud(p) {
+  const raw=String(p.hora_requerida||"");
+  const hora = raw ? (raw.length===5?raw+":00":raw) : "23:59:59.999";
+  return Date.parse(`${p.fecha}T${hora}-05:00`);
+}
+function solicitudVencida(p, ahora=Date.now()) { return vencimientoSolicitud(p)<=ahora; }
+function ordenarSolicitudes(rows) {
+  return [...rows].sort((a,b)=>{
+    const km=p=>distanciaAlDestino(p.distrito_id)??(profile?.distrito_id && Number(profile.distrito_id)===Number(p.distrito_id)?0:Infinity);
+    const distancia=km(a)-km(b);
+    return distancia || vencimientoSolicitud(a)-vencimientoSolicitud(b) || String(a.id).localeCompare(String(b.id));
+  });
+}
+function fechaSolicitud(p) { return `${p.fecha}${p.hora_requerida?' · '+String(p.hora_requerida).slice(0,5):''}`; }
 function jobCard(p, extra = "") {
   const km = distanciaAlDestino(p.distrito_id);
   const distanciaTxt =
@@ -139,7 +159,15 @@ function jobCard(p, extra = "") {
     const url=db.storage.from('referencias').getPublicUrl(path).data.publicUrl;
     return `<img src="${esc(url)}" alt="Imagen de referencia del trabajo" loading="lazy" class="job-reference">`;
   }).join('');
-  return `<article><span class="tag">${esc(etiquetaEstado(p.estado))}</span><h2>${esc(p.titulo)}</h2><p>${esc(p.descripcion)}</p>${photos?`<div class="job-references">${photos}</div>`:''}<p class="muted">${esc(nameOf("oficios", p.oficio_id))} · ${esc(nameOf("distritos", p.distrito_id))}<br>Fecha: ${esc(p.fecha)}</p>${distanciaTxt}<p><strong>${money(p.pago)}</strong> · ${esc(p.modalidad_pago)}${p.precio_negociable?' · Negociable':''}</p>${extra}</article>`;
+  const cat=categoryLabel(p.oficio_id), trade=tradeLabel(p.oficio_id);
+  const district=nameOf("distritos",p.distrito_id)||"Distrito no indicado";
+  return `<article class="job-card" data-job-id="${esc(p.id)}" data-job-deadline="${vencimientoSolicitud(p)}"><div class="job-card-top"><span class="job-category">${esc(cat)}</span><span class="tag">${esc(etiquetaEstado(p.estado))}</span></div>
+  <h2 class="job-title">${esc(p.titulo)}</h2><p class="job-location"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(district)}</p>
+  <div class="job-meta"><span><i class="fa-regular fa-calendar" aria-hidden="true"></i> ${esc(fechaSolicitud(p))}</span><span><strong>${money(p.pago)}</strong> · ${esc(p.modalidad_pago)}${p.precio_negociable?' · Negociable':''}</span></div>
+  <button type="button" class="job-detail-btn" data-job-preview><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Ver detalles <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+  <template class="job-preview-content"><p class="job-category">${esc(cat)} · ${esc(trade)}</p><h3 class="h4">${esc(p.titulo)}</h3><p class="job-location"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> ${esc(district)}</p>
+  <div class="job-detail-meta"><div><small>Fecha</small><strong>${esc(fechaSolicitud(p))}</strong></div><div><small>Presupuesto</small><strong>${money(p.pago)}</strong><span>${esc(p.modalidad_pago)}${p.precio_negociable?' · Negociable':''}</span></div><div><small>Estado</small><strong>${esc(etiquetaEstado(p.estado))}</strong></div></div>${distanciaTxt}<h4 class="h6 mt-3">Descripción de la solicitud</h4><p class="job-full-description">${esc(p.descripcion||'Sin descripción.')}</p>${photos?`<h4 class="h6">Imágenes de referencia</h4><div class="job-references">${photos}</div>`:''}</template>
+  <div class="job-actions">${extra}</div></article>`;
 }
 async function search(applyFilters = false) {
   const generation = ++searchGeneration;
@@ -148,6 +176,9 @@ async function search(applyFilters = false) {
 
   const district = f.get("distrito");
   const skill = f.get("oficio");
+  const category = f.get("categoria");
+  const relevant = relevantTradeIds(userSkills);
+  $("#resultsCount").textContent="Buscando…";
   const since=applyFilters?String(f.get('desde_fecha')||''):'';
   const minPay=applyFilters?Number(f.get('pago_minimo')||0):0;
   const maxKm=applyFilters?Number(f.get('distancia_maxima')||0):0;
@@ -177,10 +208,8 @@ async function search(applyFilters = false) {
 
     rows = await checked(query);
 
-    if (applyFilters && skill) {
-      rows = rows.filter((p) =>
-        p.perfil_oficios.some((s) => Number(s.oficio_id) === Number(skill)),
-      );
+    if (applyFilters && (category || skill)) {
+      rows = rows.filter(p => (p.perfil_oficios || []).some(s => matchTrade(s.oficio_id,category,skill)));
     }
 
     if (rows.length) {
@@ -228,6 +257,7 @@ async function search(applyFilters = false) {
         </article>
       `;
 
+      $("#resultsCount").textContent="Completa tu perfil";
       $("#completarOficios").onclick = () => run(() => view("perfil"));
 
       return;
@@ -238,21 +268,26 @@ async function search(applyFilters = false) {
       .select("*")
       .eq("estado", "abierta")
       .gte("fecha", today())
-      .in("oficio_id", userSkills)
+      .in("oficio_id", relevant.length?relevant:userSkills)
       .neq("cliente_id", user.id) // Una cuenta no puede postular a su propio anuncio.
-      .limit(100);
+      .order("fecha").order("hora_requerida",{nullsFirst:false}).order("id");
 
     if (applyFilters && district) {
       query = query.eq("distrito_id", Number(district));
     }
 
-    if (applyFilters && skill) {
-      query = query.eq("oficio_id", Number(skill));
+    if (applyFilters && (category || skill)) {
+      const matching = (relevant.length?relevant:userSkills).filter(id=>matchTrade(id,category,skill)||(category&&Number(tradeById(id)?.categoria_id)===Number(category)&&tradeById(id)?.es_general));
+      if(matching.length)query=query.in("oficio_id",matching);
+      else query=query.eq("oficio_id",-1);
     }
 
-    rows = await checked(query);
-
-    rows = ordenarPorDistancia(rows);
+    // Paginar para que las ofertas más cercanas no queden fuera del primer lote.
+    for(let offset=0;;offset+=500){
+      const batch=await checked(query.range(offset,offset+499)); rows.push(...batch);
+      if(batch.length<500 || generation!==searchGeneration)break;
+    }
+    rows = ordenarSolicitudes(rows.filter(p=>!solicitudVencida(p)));
     if(since)rows=rows.filter(p=>p.fecha>=since);
     if(minPay)rows=rows.filter(p=>Number(p.pago)>=minPay);
     if(maxKm)rows=rows.filter(p=>{const km=distanciaAlDestino(p.distrito_id);return km!==null&&km<=maxKm;});
@@ -285,6 +320,8 @@ async function search(applyFilters = false) {
         b.onclick = () =>
           run(async () => {
             requireUser();
+            const selected=rows.find(p=>String(p.id)===b.dataset.apply);
+            if(!selected||solicitudVencida(selected)){await search(true);throw new Error("La solicitud ya venció.");}
 
             openForm(
               "Enviar propuesta al cliente",
@@ -304,6 +341,7 @@ async function search(applyFilters = false) {
               `,
 
               async (f) => {
+                if(solicitudVencida(selected))throw new Error("La solicitud ya venció.");
                 await checked(
                   db.rpc("postular", {
                     p_publicacion: b.dataset.apply,
@@ -327,25 +365,34 @@ async function search(applyFilters = false) {
   if(mode==='trabajos' && user && appRole!=='ADMIN'){
     try {
       const opportunities=await apiRequest('/api/trabajador/ayudantes');
-      const skillFilter=applyFilters&&skill?Number(skill):null;
-      const helpers=ordenarPorDistancia(opportunities.filter(a=>a.estado==='abierta' && a.trabajador_id!==user.id
+      if(generation!==searchGeneration)return;
+      const helpers=ordenarPorDistancia(opportunities.filter(a=>a.estado==='abierta' && !solicitudVencida(a) && a.trabajador_id!==user.id
         && (!since || a.fecha>=since) && (!minPay || Number(a.pago)>=minPay)
-        && (!skillFilter || Number(a.oficio_id)===skillFilter)
+        && (relevant.includes(Number(a.oficio_id)))
+        && (!applyFilters || matchTrade(a.oficio_id,category,skill) || (category&&Number(tradeById(a.oficio_id)?.categoria_id)===Number(category)&&tradeById(a.oficio_id)?.es_general))
         && (!district || !applyFilters || Number(a.distrito_id)===Number(district)))).filter(a=>{
           const km=distanciaAlDestino(a.distrito_id);return !maxKm||(km!==null&&km<=maxKm);
         });
       if(helpers.length){
         $('#resultados').insertAdjacentHTML('beforeend',helpers.map(p=>jobCard(p,
           `<span class="tag">Ayudante requerido · Por ${esc(p.solicitante)}</span><button class="primary" data-helper-apply="${esc(p.id)}">Ofrecerme como ayudante</button>`)).join(''));
-        rows=rows.concat(helpers);
+        rows=ordenarSolicitudes(rows.concat(helpers));
+        // Mover tarjetas ya renderizadas conserva los listeners de ambos tipos.
+        const container=$('#resultados');
+        const cards=new Map([...container.querySelectorAll('[data-job-id]')].map(el=>[el.dataset.jobId,el]));
+        rows.forEach(row=>{const card=cards.get(String(row.id));if(card)container.appendChild(card);});
         document.querySelectorAll('[data-helper-apply]').forEach(b=>b.onclick=()=>openForm('Propuesta para ser ayudante',
           '<label>Presenta tu apoyo<textarea name="mensaje" minlength="5" maxlength="1000" required placeholder="Indica tu experiencia y disponibilidad"></textarea></label>',async f=>{
+            const selected=helpers.find(p=>String(p.id)===b.dataset.helperApply);
+            if(!selected||solicitudVencida(selected))throw new Error("La solicitud ya venció.");
             await apiRequest(`/api/trabajador/ayudantes/${b.dataset.helperApply}/postulaciones`,{method:'POST',body:{mensaje:String(f.get('mensaje')).trim()}});
             notice('Propuesta enviada al trabajador.');
           }));
       }
     }catch(error){console.warn('No se pudieron cargar las búsquedas de ayudantes:',error);}
   }
+  if(generation!==searchGeneration)return;
+  $("#resultsCount").textContent=`${rows.length} resultado${rows.length===1?'':'s'}`;
   if (!rows.length) {
     $("#resultados").innerHTML = `
       <article>
@@ -361,6 +408,17 @@ async function search(applyFilters = false) {
     `;
   }
 }
+// Una tarjeta abierta no permanece visible una vez vencida, aun sin recargar.
+setInterval(()=>{
+  if(activeView!=="explorar"||mode!=="trabajos")return;
+  const container=$("#resultados");
+  const expired=[...container.querySelectorAll("[data-job-deadline]")].filter(el=>Number(el.dataset.jobDeadline)<=Date.now());
+  if(!expired.length)return;
+  expired.forEach(el=>el.remove());
+  const count=container.querySelectorAll("[data-job-id]").length;
+  $("#resultsCount").textContent=`${count} resultado${count===1?'':'s'}`;
+  if(!count)container.innerHTML='<article><h2>No hay solicitudes vigentes</h2><p>Busca nuevamente para encontrar nuevas oportunidades.</p></article>';
+},15000);
 async function loadPanel() {
   requireUser();
   const helper=mode==='trabajos';
@@ -504,18 +562,19 @@ async function loadDetail(id) {
   if($('#editarTrabajo'))$('#editarTrabajo').onclick=()=>openForm('Editar publicación abierta',
     `<label>Título<input name="titulo" required minlength="5" maxlength="120" value="${esc(p.titulo)}"></label>
     <label>Descripción<textarea name="descripcion" required minlength="20" maxlength="4000">${esc(p.descripcion)}</textarea></label>
-    <label>Oficio<select name="oficio_id" required>${catalogs.oficios.map(o=>`<option value="${o.id}" ${o.id===p.oficio_id?'selected':''}>${esc(o.nombre)}</option>`).join('')}</select></label>
+    <label>Categoría general<select name="categoria" required></select></label><label>Especialidad (opcional)<select name="oficio_id" required data-selected-trade="${Number(p.oficio_id)}"></select></label>
     <label>Distrito<select name="distrito_id" required>${catalogs.distritos.map(d=>`<option value="${d.id}" ${d.id===p.distrito_id?'selected':''}>${esc(d.nombre)}</option>`).join('')}</select></label>
-    <label>Fecha<input name="fecha" type="date" value="${esc(p.fecha)}" required></label>
+    <label>Fecha<input name="fecha" type="date" value="${esc(p.fecha)}" min="${today()}" required></label>
+    <label>Hora requerida (opcional)<input name="hora_requerida" type="time" value="${esc(String(p.hora_requerida||'').slice(0,5))}"></label>
     <label>Pago (S/)<input name="pago" type="number" min="0.01" step="0.01" value="${Number(p.pago)}" required></label>
     <label>Modalidad<select name="modalidad_pago">${['Por trabajo','Por día','Por hora'].map(m=>`<option ${m===p.modalidad_pago?'selected':''}>${m}</option>`).join('')}</select></label>
     <label class="check"><input name="precio_negociable" type="checkbox" ${p.precio_negociable?'checked':''}> Precio negociable</label>`,async f=>{
-    await apiRequest(`/api/cliente/publicaciones/${id}`,{method:'PUT',body:{
+    await apiRequest(`/api/cliente/publicaciones/${id}`,{method:'PUT',permit:permitHeader('editar'),body:{
       titulo:String(f.get('titulo')).trim(),descripcion:String(f.get('descripcion')).trim(),oficio_id:Number(f.get('oficio_id')),
-      distrito_id:Number(f.get('distrito_id')),fecha:f.get('fecha'),pago:Number(f.get('pago')),
+      distrito_id:Number(f.get('distrito_id')),fecha:f.get('fecha'),hora_requerida:f.get('hora_requerida')||null,pago:Number(f.get('pago')),
       modalidad_pago:f.get('modalidad_pago'),precio_negociable:f.has('precio_negociable'),imagen_paths:[]
     }});
-    notice('Publicación actualizada.');await loadDetail(id);
+    clearPermit('editar');notice('Publicación actualizada.');await loadDetail(id);
   });
   if ($('#programarTrabajo')) $('#programarTrabajo').onclick=()=>openForm('Programar horario',
     '<label>Desde<input type="time" name="inicio" required></label><label>Hasta<input type="time" name="fin" required></label><p class="muted">Se usará la fecha de la publicación. Los horarios confirmados no pueden cruzarse.</p>',

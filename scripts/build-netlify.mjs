@@ -11,6 +11,6 @@ if (!existsSync(join(source, "index.html"))) throw new Error("No se encontro el 
 rmSync(dest, { recursive: true, force: true });
 mkdirSync(dest, { recursive: true });
 cpSync(source, dest, { recursive: true });
-writeFileSync(join(dest, "_redirects"), `/api/* ${backendUrl}/api/:splat 200\n`, "utf8");
+writeFileSync(join(dest, "_redirects"), `/api/* ${backendUrl}/api/:splat 200\n/catalogo ${backendUrl}/catalogo 200\n`, "utf8");
 console.log("Frontend preparado para Netlify en netlify-public/");
 console.log(`Proxy de /api/* -> ${backendUrl}/api/*`);

@@ -15,8 +15,8 @@ import org.springframework.web.server.ResponseStatusException;
 record AyudanteInput(@NotBlank @Size(min=5,max=120) String titulo,
  @NotBlank @Size(min=20,max=4000) String descripcion,
  @NotNull Integer oficio_id,@NotNull Integer distrito_id,
- @NotNull @FutureOrPresent LocalDate fecha,
- @NotNull @DecimalMin("0.01") BigDecimal pago,
+ @NotNull LocalDate fecha, java.time.LocalTime hora_requerida,
+ @NotNull @DecimalMin("0.01") @DecimalMax("99999999.99") BigDecimal pago,
  @NotBlank String modalidad_pago){}
 record AyudantePostulacion(@NotBlank @Size(min=5,max=1000) String mensaje){}
 record AyudanteEstado(@NotBlank String estado){}
@@ -24,16 +24,16 @@ record AyudanteEstado(@NotBlank String estado){}
 @RestController @RequestMapping("/api/trabajador/ayudantes")
 class AyudanteController {
  private final JdbcTemplate jdbc;
- AyudanteController(JdbcTemplate jdbc){this.jdbc=jdbc;}
+ private final OperationPermits permits;
+ AyudanteController(JdbcTemplate jdbc,OperationPermits permits){this.jdbc=jdbc;this.permits=permits;}
  private UUID user(JwtAuthenticationToken token){return UUID.fromString(token.getName());}
  @GetMapping List<Map<String,Object>> available(JwtAuthenticationToken token){
   return jdbc.queryForList("""
-   select a.id,a.trabajador_id,a.titulo,a.descripcion,a.oficio_id,a.distrito_id,a.fecha,
+   select a.id,a.trabajador_id,a.titulo,a.descripcion,a.oficio_id,a.distrito_id,a.fecha::text as fecha,to_char(a.hora_requerida,'HH24:MI:SS') as hora_requerida,
     a.pago,a.modalidad_pago,a.estado,coalesce(p.nombre,'Trabajador') as solicitante
    from public.ayudantes a left join public.perfiles p on p.id=a.trabajador_id
-   where (a.estado='abierta' and a.fecha>=current_date) or a.trabajador_id=?
-   order by a.creado_en desc limit 150
-   """,user(token));
+   where a.estado='abierta' and a.trabajador_id<>? and
+   """+JobDeadline.OPEN_SQL+" order by a.fecha,a.hora_requerida nulls last,a.id",user(token));
  }
  @GetMapping("/mias") List<Map<String,Object>> mine(JwtAuthenticationToken token){
   return jdbc.queryForList("select * from public.ayudantes where trabajador_id=? order by creado_en desc limit 100",user(token));
@@ -41,28 +41,29 @@ class AyudanteController {
  @GetMapping("/postulaciones/mias") List<Map<String,Object>> myApplications(JwtAuthenticationToken token){
   return jdbc.queryForList("""
    select p.id,p.mensaje,p.creado_en,p.ayudante_id,a.titulo,a.descripcion,a.oficio_id,
-    a.distrito_id,a.fecha,a.pago,a.modalidad_pago,a.estado,a.ayudante_seleccionado
+    a.distrito_id,a.fecha::text as fecha,to_char(a.hora_requerida,'HH24:MI:SS') as hora_requerida,a.pago,a.modalidad_pago,a.estado,a.ayudante_seleccionado
    from public.ayudante_postulaciones p join public.ayudantes a on a.id=p.ayudante_id
    where p.trabajador_id=? order by p.creado_en desc limit 100
    """,user(token));
  }
  @PostMapping @Transactional @ResponseStatus(HttpStatus.CREATED)
- Map<String,Object> create(JwtAuthenticationToken token,@Valid @RequestBody AyudanteInput body){
-  if(body.fecha().isBefore(LocalDate.now(java.time.ZoneId.of("America/Lima"))))
-   throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Fecha inválida");
+ Map<String,Object> create(JwtAuthenticationToken token,@RequestHeader(value="X-Operation-Permit",required=false) String permit,@Valid @RequestBody AyudanteInput body){
+  permits.consume(token,"ayudante",permit);
+  JobDeadline.requireFuture(body.fecha(),body.hora_requerida());
   if(!Set.of("Por trabajo","Por día","Por hora").contains(body.modalidad_pago()))
    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Modalidad inválida");
+  CatalogRules.validate(jdbc,body.oficio_id(),body.distrito_id());
   UUID id=UUID.randomUUID();
   jdbc.update("""
-   insert into public.ayudantes(id,trabajador_id,titulo,descripcion,oficio_id,distrito_id,fecha,pago,modalidad_pago)
-   values(?,?,?,?,?,?,?,?,?)
-   """,id,user(token),body.titulo().trim(),body.descripcion().trim(),body.oficio_id(),body.distrito_id(),body.fecha(),body.pago(),body.modalidad_pago());
+   insert into public.ayudantes(id,trabajador_id,titulo,descripcion,oficio_id,distrito_id,fecha,hora_requerida,pago,modalidad_pago)
+   values(?,?,?,?,?,?,?,?,?,?)
+   """,id,user(token),body.titulo().trim(),body.descripcion().trim(),body.oficio_id(),body.distrito_id(),body.fecha(),body.hora_requerida(),body.pago(),body.modalidad_pago());
   return Map.of("id",id,"ok",true);
  }
  @PostMapping("/{id}/postulaciones") @Transactional
  Map<String,Object> apply(JwtAuthenticationToken token,@PathVariable UUID id,@Valid @RequestBody AyudantePostulacion body){
   UUID uid=user(token);
-  var check=jdbc.queryForList("select trabajador_id from public.ayudantes where id=? and estado='abierta' and fecha>=current_date",id);
+  var check=jdbc.queryForList("select trabajador_id from public.ayudantes where id=? and estado='abierta' and "+JobDeadline.OPEN_SQL+" for update",id);
   if(check.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Solicitud no disponible");
   if(uid.equals(check.get(0).get("trabajador_id")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"No puedes postularte a tu solicitud");
   Long count=jdbc.queryForObject("select count(*) from public.ayudante_postulaciones where ayudante_id=? and trabajador_id=?",Long.class,id,uid);

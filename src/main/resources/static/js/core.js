@@ -13,8 +13,7 @@ const money = (n) =>
     n,
   );
 const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return new Intl.DateTimeFormat("en-CA", {timeZone:"America/Lima",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 };
 function distanciaKm(lat1, lon1, lat2, lon2) {
   if ([lat1, lon1, lat2, lon2].some((v) => v === null || v === undefined))
@@ -75,14 +74,11 @@ let db,
 
 let userSkills = [];
 let appRole = null;
+let recoverySession = false;
 let pendingVerificationEmail = sessionStorage.getItem('chamba_pending_email') || '';
 let pendingRecoveryEmail = sessionStorage.getItem('chamba_recovery_email') || '';
-let pendingAdminChallenge = (() => {
-  try {
-    const pending=JSON.parse(sessionStorage.getItem('chamba_admin_challenge') || 'null');
-    return pending && /^[0-9a-f-]{36}$/i.test(pending.id) && Date.now() < pending.expiresAt ? pending : null;
-  } catch (_) { return null; }
-})();
+let pendingAdminChallenge = null;
+sessionStorage.removeItem("chamba_admin_challenge");
 function clearAdminChallenge() {
   pendingAdminChallenge=null;
   sessionStorage.removeItem('chamba_admin_challenge');
@@ -92,6 +88,8 @@ async function loadAppRole(){
  const data=await apiRequest('/api/cuenta/rol');
  if(!['ADMIN','CLIENTE','TRABAJADOR'].includes(data.rol))throw new Error('La cuenta no tiene un rol válido.');
  appRole=data.rol;
+ if(appRole==='ADMIN')await startAdminClock();
+ await sendActivity();
  document.body.classList.toggle('admin-session',appRole==='ADMIN');
  return appRole;
 }
@@ -143,12 +141,12 @@ const checked = async (request) => {
 function requireDB() {
   if (!db)
     throw new Error(
-      "Primero configura js/config.js con la URL y la clave publicable de Supabase. Consulta LEEME.md.",
+      "Primero configura js/config.js con la URL y la clave publicable de Supabase. Consulta README.md.",
     );
 }
 function requireUser() {
   requireDB();
-  if (!user) throw new Error("Inicia sesión para continuar.");
+  if (!user || recoverySession) throw new Error("Inicia sesión para continuar.");
 }
 function errorText(e) {
   if (e.code === "23505")
@@ -162,7 +160,7 @@ function errorText(e) {
 async function run(fn, button) {
   try {
     if (button) {
-      button.disabled = true;
+      button.disabled = true; button.dataset.busy="1";
       const feedback = button.closest("form")?.querySelector(".form-feedback");
       if (feedback) feedback.remove();
     }
@@ -181,7 +179,8 @@ async function run(fn, button) {
       feedback.textContent = errorText(e);
     }
   } finally {
-    if (button) button.disabled = false;
+    if (button) { delete button.dataset.busy; button.disabled = false; }
+    if(typeof updateSecurityClocks==='function')updateSecurityClocks();
   }
 }
 function onSubmit(id, fn) {

@@ -6,11 +6,11 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 @RestController
 class ReadController {
- private final DistritoRepository distritos;private final OficioRepository oficios;private final PerfilRepository perfiles;private final Identity identity;
- ReadController(DistritoRepository d,OficioRepository o,PerfilRepository p,Identity i){distritos=d;oficios=o;perfiles=p;identity=i;}
+ private final DistritoRepository distritos;private final OficioRepository oficios;private final PerfilRepository perfiles;private final Identity identity;private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+ ReadController(DistritoRepository d,OficioRepository o,PerfilRepository p,Identity i,org.springframework.jdbc.core.JdbcTemplate jdbc){distritos=d;oficios=o;perfiles=p;identity=i;this.jdbc=jdbc;}
  @GetMapping("/api/health") Map<String,String> health(){return Map.of("estado","ok","backend","Spring Boot");}
  @GetMapping("/api/catalogos/distritos") List<Map<String,Object>> districts(){return distritos.findAllByOrderByNombreAsc().stream().map(d->{Map<String,Object> m=new LinkedHashMap<>();m.put("id",d.id);m.put("nombre",d.nombre);m.put("latitud",d.latitud);m.put("longitud",d.longitud);return m;}).toList();}
- @GetMapping("/api/catalogos/oficios") List<Map<String,Object>> trades(){return oficios.findAllByOrderByNombreAsc().stream().filter(o->o.activo).map(o->Map.<String,Object>of("id",o.id,"nombre",o.nombre)).toList();}
+ @GetMapping("/api/catalogos/oficios") List<Map<String,Object>> trades(){return CatalogRules.trades(jdbc,false);}
  @GetMapping("/api/perfiles/{id}/publico") Map<String,Object> profile(@PathVariable UUID id){
   Perfil p=perfiles.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
   if(!p.ofreceServicios)throw new ResponseStatusException(HttpStatus.NOT_FOUND);

@@ -65,10 +65,7 @@ onSubmit("#login", async (f, form) => {
     const previous=(await db.auth.getSession()).data.session;
     if (previous) await checked(db.auth.signOut());
     user=null;appRole=null;syncUser();
-    pendingAdminChallenge={id:tokens.challenge_id,email:String(f.get('email')).trim().toLowerCase(),
-      expiresAt:Date.now()+Number(tokens.expires_in||600)*1000};
-    sessionStorage.setItem('chamba_admin_challenge',JSON.stringify(pendingAdminChallenge));
-    $('#adminOtpEmail').textContent=pendingAdminChallenge.email;
+    setAdminChallenge(tokens,String(f.get('email')).trim().toLowerCase());
     form.reset();
     await view('adminOtp');
     notice('Revisa tu correo e introduce el código de seis dígitos para acceder como administrador.');
@@ -105,6 +102,7 @@ onSubmit("#registro", async (f, form) => {
   dniValidated = null;
   pendingVerificationEmail=String(f.get('email')||'').trim().toLowerCase();
   sessionStorage.setItem('chamba_pending_email',pendingVerificationEmail);
+  rememberOtp('registro',pendingVerificationEmail);
   form.reset();
   $('#correoVerificacion').textContent=pendingVerificationEmail;
   await view('verificacion');
@@ -117,7 +115,7 @@ $("#salir").addEventListener("click", () =>
     await checked(db.auth.signOut());
     user = null;
     appRole=null;
-    clearAdminChallenge();
+    clearAdminChallenge();clearSecurityTime();
     document.body.classList.remove('admin-session');
     profile = null;
     conversation = null;
@@ -130,7 +128,9 @@ $("#salir").addEventListener("click", () =>
   }),
 );
 async function sendRecoveryOtp(email){
+  checkResend('recuperacion',email);
   await checked(db.auth.resetPasswordForEmail(email));
+  rememberOtp('recuperacion',email);
   pendingRecoveryEmail=email;
   sessionStorage.setItem('chamba_recovery_email',email);
   $('#correoRecuperacion').textContent=email;
@@ -144,9 +144,10 @@ $('#recuperar').addEventListener('click',()=>run(async()=>{
 }));
 onSubmit('#verificarRegistro',async(f,form)=>{
   if(!pendingVerificationEmail)throw new Error('Vuelve a iniciar tu registro.');
+  checkOtp('registro',pendingVerificationEmail);
   const result=await checked(db.auth.verifyOtp({email:pendingVerificationEmail,token:String(f.get('codigo')).trim(),type:'email'}));
   user=result.user;
-  pendingVerificationEmail='';sessionStorage.removeItem('chamba_pending_email');
+  pendingVerificationEmail='';sessionStorage.removeItem('chamba_pending_email');clearOtp('registro');
   form.reset();
   await verifySpringSession();syncUser();
   if(appRole==='ADMIN')await view('admin');
@@ -155,16 +156,22 @@ onSubmit('#verificarRegistro',async(f,form)=>{
 });
 $('#reenviarCodigoRegistro').onclick=()=>run(async()=>{
   if(!pendingVerificationEmail)throw new Error('Primero regístrate.');
+  checkResend('registro',pendingVerificationEmail);
   await checked(db.auth.resend({type:'signup',email:pendingVerificationEmail}));
+  rememberOtp('registro',pendingVerificationEmail);
   notice('Código reenviado. Revisa tu bandeja de entrada.');
 },$('#reenviarCodigoRegistro'));
 onSubmit('#verificarRecuperacion',async(f,form)=>{
   if(!pendingRecoveryEmail)throw new Error('Primero solicita un código de recuperación.');
+  checkOtp('recuperacion',pendingRecoveryEmail);
   const response=await apiRequest('/api/auth/desbloquear',{method:'POST',body:{
     email:pendingRecoveryEmail,codigo:String(f.get('codigo')).trim()
   }});
-  const result=await checked(db.auth.setSession({access_token:response.access_token,refresh_token:response.refresh_token}));
-  pendingRecoveryEmail='';sessionStorage.removeItem('chamba_recovery_email');
+  recoverySession=true; appRole=null;
+  let result;
+  try { result=await checked(db.auth.setSession({access_token:response.access_token,refresh_token:response.refresh_token})); }
+  catch (error) { recoverySession=false; syncUser(); throw error; }
+  pendingRecoveryEmail='';sessionStorage.removeItem('chamba_recovery_email');clearOtp('recuperacion');
   user=result.user;form.reset();
   await view('recuperacion');
   notice('Identidad verificada. Establece una contraseña nueva.');
@@ -174,22 +181,27 @@ $('#reenviarRecuperacion').onclick=()=>run(async()=>{
   await sendRecoveryOtp(pendingRecoveryEmail);
 },$('#reenviarRecuperacion'));
 onSubmit("#nuevaPassword", async (f, form) => {
-  if (!user) throw new Error("El enlace de recuperación no está activo o ha caducado. Solicita uno nuevo.");
+  if (!user || !recoverySession) throw new Error("El enlace de recuperación no está activo o ha caducado. Solicita uno nuevo.");
   const password = String(f.get("password") || "");
   assertPassword(password, String(f.get("confirmar_password") || ""));
   await checked(db.auth.updateUser({ password }));
   form.reset();
-  notice("Contraseña actualizada.");
   await checked(db.auth.signOut());
+  recoverySession=false;
+  notice("Contraseña actualizada. Inicia sesión con tu nueva contraseña.");
   user=null;appRole=null;syncUser();
   await view("acceso");
 });
 
+$('#cancelarRecuperacion').onclick=()=>run(async()=>{
+  if(user)await checked(db.auth.signOut());
+  recoverySession=false;user=null;appRole=null;syncUser();
+  $('#nuevaPassword').reset();await view('acceso');
+});
 // Verificación ADMIN: el código se valida en Spring Boot, no sólo en JavaScript.
 onSubmit('#validarAdminOtp', async (f, form) => {
   if (!pendingAdminChallenge || Date.now() >= pendingAdminChallenge.expiresAt) {
-    clearAdminChallenge();
-    throw new Error('El código ha caducado. Vuelve a iniciar sesión.');
+    throw new Error('El código ha caducado. Pulsa Reenviar código.');
   }
   const codigo=String(f.get('codigo')||'').trim();
   if (!/^\d{6}$/.test(codigo)) throw new Error('Escribe los seis dígitos que recibiste.');
@@ -211,5 +223,7 @@ onSubmit('#validarAdminOtp', async (f, form) => {
 });
 $('#adminOtpCancelar').addEventListener('click',()=>run(async()=>{
   clearAdminChallenge();
+  if(user)await checked(db.auth.signOut({scope:'local'}));
+  clearSecurityTime();user=null;appRole=null;syncUser();
   await view('acceso');
 }));

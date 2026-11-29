@@ -22,11 +22,17 @@ class AdminReportsPdfTests {
   assertTrue(bytes.length>500);
   assertTrue(data.contains("/Count 1") || data.contains("/Count 2"));
  }
- @Test void csvEvitaFormulas() {
-  String csv=new String(AdminReportsController.csvBytes(sample()),StandardCharsets.UTF_8);
-  assertTrue(csv.startsWith("\uFEFF"));
-  assertTrue(csv.contains("'"+"=1+1"));
-  assertTrue(csv.contains("Reporte - Usuarios"));
+ @Test void excelUsaTextoLiteralYHojasSeparadas() throws Exception {
+  byte[] bytes=AdminExcelWriter.generate(sample());
+  Map<String,String> entries=new HashMap<>();
+  try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(bytes))){
+   for(var entry=zip.getNextEntry();entry!=null;entry=zip.getNextEntry())entries.put(entry.getName(),new String(zip.readAllBytes(),StandardCharsets.UTF_8));
+  }
+  assertTrue(entries.get("xl/workbook.xml").contains("Resumen"));
+  assertTrue(entries.get("xl/workbook.xml").contains("Usuarios"));
+  String sheet=entries.get("xl/worksheets/sheet2.xml");
+  assertTrue(sheet.contains("=1+1"));assertTrue(sheet.contains("inlineStr"));assertFalse(sheet.contains("<f>"));
+  assertTrue(sheet.contains("autoFilter"));assertTrue(sheet.contains("state=\"frozen\""));
  }
  @Test void validaColumnasYSecciones(){
   assertEquals(List.of("usuarios","trabajos"),AdminReportService.parseCategories("usuarios,trabajos"));

@@ -60,6 +60,7 @@ async function loadMySkills() {
                 .eq("perfil_id", user.id)
                 .eq("oficio_id", b.dataset.remove),
             );
+            await loadSessionProfile();
             await loadMySkills();
           }, b)),
     );
@@ -109,6 +110,8 @@ onSubmit("#perfilForm", async (f, form) => {
 });
 onSubmit("#oficioForm", async (f) => {
   requireUser();
+  catalogs.oficios=await apiRequest("/api/catalogos/oficios");setupCategories();
+  if(!activeTrades().some(o=>Number(o.id)===Number(f.get("oficio_id"))))throw new Error("Selecciona una categoría u oficio activo.");
   await checked(
     db.from("perfil_oficios").upsert({
       perfil_id: user.id,
@@ -116,6 +119,7 @@ onSubmit("#oficioForm", async (f) => {
       experiencia: Number(f.get("experiencia")),
     }),
   );
+  await loadSessionProfile();
   await loadMySkills();
   notice("Oficio guardado.");
 });

@@ -218,3 +218,18 @@
   #verificacion > .auth-card { padding: 25px 20px; border-radius: 17px; }
   #verificacion #verificarRegistro input[name="codigo"] { height: 56px; font-size: 24px; }
 }
+
+#recuperacion .auth-card { width:100%; box-sizing:border-box; }
+#recuperacion #nuevaPassword { display:grid; gap:8px; }
+#recuperacion .password-checklist { margin:4px 0 8px; }
+#recuperacion .password-match { margin:0; min-height:18px; }
+#recuperacion #cancelarRecuperacion { display:block; margin:14px auto 0; }
+body.recovery-session header nav, body.recovery-session #navegacionMovil { display:none !important; }
+
+/* Seguridad temporal */
+.security-clock {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;background:#eff6fd;border:1px solid #cddff0;border-radius:12px;padding:12px 16px;margin:0 0 14px;color:#143b65;}
+.security-clock strong,.security-otp-time strong{font-variant-numeric:tabular-nums;font-weight:800;color:#13754a;margin-left:8px;}
+.security-clock strong[data-level="warning"],.security-otp-time strong[data-level="warning"]{color:#a35a00;}
+.security-clock strong[data-level="expired"],.security-otp-time strong[data-level="expired"]{color:#b42318;}
+.security-otp-time{text-align:center;margin:14px 0;color:#45617d;}
+#adminOtpResend,#adminOtpRenew{display:block;margin:10px auto;}

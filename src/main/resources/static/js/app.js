@@ -13,9 +13,18 @@ async function start() {
     throw new Error(
       "No se pudo cargar Supabase. Revisa tu conexión a Internet.",
     );
-  db = window.supabase.createClient(config.supabaseUrl, config.supabaseKey);
+  // Borra únicamente los tokens persistentes de versiones anteriores de este proyecto.
+  const authKey = `sb-${new URL(config.supabaseUrl).hostname.split('.')[0]}-auth-token`;
+  try { for (const suffix of ['', '-code-verifier', '-user']) localStorage.removeItem(authKey + suffix); } catch (_) {}
+  // Tokens en memoria: ni cerrar la pestaña ni recargar restaura una sesión anterior.
+  db = window.supabase.createClient(config.supabaseUrl, config.supabaseKey, {
+    auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: true }
+  });
   installSpringRpc();
   db.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") { recoverySession = true; appRole = null; }
+    if (event === "SIGNED_OUT") { clearSecurityTime(); recoverySession = false; appRole = null; profile = null; userSkills = []; window.userCoords = null; }
+    if(!user&&session?.user)lastHumanActivity=Date.now();
     user = session?.user || null;
     syncUser();
     if (event === "PASSWORD_RECOVERY")
@@ -45,8 +54,9 @@ async function start() {
   }
   const [districts, skills] = await Promise.all([
     loadCatalog("distritos", "/api/catalogos/distritos"),
-    loadCatalog("oficios", "/api/catalogos/oficios"),
+    apiRequest("/api/catalogos/oficios"),
   ]);
+  if(!Array.isArray(skills)||!skills.length||!skills.every(o=>o.categoria_id!=null))throw new Error("Catálogo no migrado. Ejecuta sql/2026-11-28-categorias.sql en Supabase.");
   catalogs = { distritos: districts, oficios: skills };
   document
     .querySelectorAll("select[name=distrito],select[name=distrito_id]")
@@ -59,16 +69,10 @@ async function start() {
           : "Selecciona un distrito",
       ),
     );
-  document
-    .querySelectorAll("select[name=oficio],select[name=oficio_id]")
-    .forEach((s) =>
-      fillSelect(
-        s,
-        skills,
-        s.name === "oficio" ? "Todos los oficios" : "Selecciona un oficio",
-      ),
-    );
-  if (user && activeView !== "recuperacion") {
+  setupCategories();
+  if (user && recoverySession) {
+    await view("recuperacion");
+  } else if (user && activeView !== "recuperacion") {
     try {
       await verifySpringSession();
       syncUser();
@@ -89,6 +93,9 @@ async function start() {
     if (!user && pendingAdminChallenge) {
       $('#adminOtpEmail').textContent=pendingAdminChallenge.email;
       await view('adminOtp');
+    } else if(!user && pendingRecoveryEmail){
+      $("#correoRecuperacion").textContent=pendingRecoveryEmail;
+      await view("codigoRecuperacion");
     } else if(!user && pendingVerificationEmail){
       $('#correoVerificacion').textContent=pendingVerificationEmail;
       await view('verificacion');

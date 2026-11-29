@@ -1,5 +1,8 @@
-<section class="view" hidden="" id="recuperacion">
+<section class="view auth-view" hidden="" id="recuperacion">
+<article class="auth-card">
+<p class="eyebrow">RECUPERACIÓN DE ACCESO</p>
 <h1>Nueva contraseña</h1>
+<p>Establece una contraseña segura para volver a ingresar a tu cuenta.</p>
 <form id="nuevaPassword">
 <label for="recuperarPassword">Contraseña</label>
 <div class="password-field"><input id="recuperarPassword" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" placeholder="Nueva contraseña" required><button type="button" class="password-toggle" data-password-toggle="recuperarPassword" aria-label="Mostrar contraseña" aria-pressed="false"><i class="fa-solid fa-eye" aria-hidden="true"></i></button></div>
@@ -8,4 +11,6 @@
 <div class="password-field"><input id="recuperarConfirmar" name="confirmar_password" type="password" autocomplete="new-password" minlength="12" maxlength="72" placeholder="Repite la nueva contraseña" required><button type="button" class="password-toggle" data-password-toggle="recuperarConfirmar" aria-label="Mostrar contraseña" aria-pressed="false"><i class="fa-solid fa-eye" aria-hidden="true"></i></button></div>
 <small class="password-match" data-password-match="recuperarConfirmar" role="status"></small><button class="primary"><i class="fa-solid fa-key" aria-hidden="true"></i> Guardar contraseña</button>
 </form>
+<button type="button" class="text-button" id="cancelarRecuperacion">Cancelar y volver al inicio de sesión</button>
+</article>
 </section>

@@ -23,6 +23,8 @@ const vistas = [
 const scriptsAplicacion = [
   "js/core.js",
   "js/api.js",
+  "js/categorias.js",
+  "js/security-time.js",
   "js/navegacion.js",
   "js/auth.js",
   "js/perfil.js",
@@ -71,10 +73,11 @@ async function iniciarInterfaz() {
     root.innerHTML = `
       <article class="panel">
         <h1>No se pudo iniciar ChambaCerca</h1>
-        <p>${error.message}</p>
+        <p id="loadFailure"></p>
         <p>Abre el proyecto con Live Server o desde un servidor web.</p>
       </article>
     `;
+    root.querySelector("#loadFailure").textContent=error.message;
   }
 }
 
