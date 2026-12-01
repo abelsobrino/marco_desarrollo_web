@@ -25,10 +25,12 @@ public class AgendaProposalSmokeTest {
    }
    if(sql.contains("insert into public.postulaciones")){if(!args[1].equals(worker)||!args[3].equals(new BigDecimal("120.00")))throw new AssertionError("atomic insert");writes++;return type.cast(result);}
    if(sql.contains("from public.postulaciones"))return type.cast(duplicate);
+   if(sql.contains("select nombre from public.perfiles"))return type.cast("Trabajador de prueba");
    if(type==Boolean.class)return type.cast(true);
    throw new AssertionError(sql);
   }
-  @Override public List<Map<String,Object>> queryForList(String sql,Object...args){return List.of(Map.of("cliente_id",owner,"oficio_id",1));}
+  @Override public List<Map<String,Object>> queryForList(String sql,Object...args){return List.of(Map.of("cliente_id",owner,"oficio_id",1,"titulo","Trabajo de prueba"));}
+  @Override public int update(String sql,Object...args){if(sql.startsWith("update public.notificaciones"))return 0;if(sql.startsWith("insert into public.notificaciones"))return 1;throw new AssertionError(sql);}
   @Override public <T> T query(String sql, ResultSetExtractor<T> r,Object...args){return null;}
  }
  static void check(boolean value){if(!value)throw new AssertionError();}

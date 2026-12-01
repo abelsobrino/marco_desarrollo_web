@@ -134,43 +134,21 @@ async function refreshInbox() {
 }
 
 let inboxTipo = "directas";
+function groupInbox(jobs,direct,archived){
+ const rows=[...jobs.map(r=>({...r,chat:r.conversacion_id})),...direct.map(r=>({...r,chat:'direct:'+r.id,conversacion_id:'direct:'+r.id,ultima_fecha:r.creado_en,ultimo_mensaje:'Ver mensajes y reservas',titulo:r.titulo||'Conversación directa'}))].filter(r=>Boolean(r.archivado)===archived).sort((a,b)=>String(b.ultima_fecha).localeCompare(String(a.ultima_fecha)));
+ const groups=new Map();for(const r of rows){if(!groups.has(r.persona_id))groups.set(r.persona_id,[]);groups.get(r.persona_id).push(r);}return groups;
+}
 function renderInbox() {
-  const list = $("#listaConversaciones");
-  const isDirect = inboxTipo === "directas";
-  document.querySelectorAll("[data-inbox-tab]").forEach((button) => {
-    const selected = button.dataset.inboxTab === inboxTipo;
-    button.classList.toggle("btn-primary", selected);
-    button.classList.toggle("btn-outline-primary", !selected);
-    button.setAttribute("aria-pressed", String(selected));
-  });
-  list.replaceChildren();
-  if (isDirect) {
-    appendDirectInbox();
-    if (!directInboxRows.length) list.innerHTML = '<article class="empty-inbox"><h2>Aún no tienes conversaciones directas</h2><p>Entra al perfil de un trabajador y selecciona «Enviar mensaje» para comenzar.</p></article>';
-    return;
-  }
-  const groups = new Map();
-  for (const row of inboxRows) {
-    if (!groups.has(row.persona_id)) groups.set(row.persona_id, []);
-    groups.get(row.persona_id).push(row);
-  }
-  const threads = inboxPeer ? groups.get(inboxPeer) || [] : null;
-  const rows = threads || [...groups.values()].map(group => ({
-    ...group[0],
-    no_leidos: group.reduce((n, r) => n + Number(r.no_leidos), 0),
-    thread_count: group.length,
-  }));
-  list.innerHTML =
-    (threads ? '<button type="button" id="volverPersonas" class="text-button">← Todas las personas</button>' : "") +
-    rows.map(r => `<button type="button" class="conversation-row" data-peer="${esc(r.persona_id)}" data-conversation="${esc(r.conversacion_id)}"><span class="person-initial" aria-hidden="true">${esc(r.nombre?.slice(0,1)?.toUpperCase() || "?")}</span><span class="conversation-text"><strong>${esc(r.nombre)}</strong><small>${r.thread_count > 1 ? `${r.thread_count} trabajos · Selecciona un chat` : esc(r.titulo)}</small><span>${esc(r.ultimo_mensaje)}</span></span><span class="conversation-meta"><small>${esc(new Date(r.ultima_fecha).toLocaleDateString("es-PE"))}</small>${Number(r.no_leidos) ? `<span class="unread-count">${Number(r.no_leidos)}</span>` : ""}</span></button>`).join("");
-  if (!rows.length) list.innerHTML = '<article class="empty-inbox"><h2>No tienes conversaciones anteriores</h2><p>Las propuestas se consultan en Mi actividad. Los chats anteriores con mensajes se conservan.</p></article>';
-  $("#volverPersonas")?.addEventListener("click", () => {inboxPeer = null;renderInbox();});
-  list.querySelectorAll("[data-conversation]").forEach(b => b.onclick = () => run(async () => {
-    if (!inboxPeer && (groups.get(b.dataset.peer)||[]).length > 1) {
-      inboxPeer = b.dataset.peer;
-      renderInbox();
-    } else await openConversation(b.dataset.conversation);
-  }, b));
+ const list=$('#listaConversaciones');const archived=inboxTipo==='postulaciones';
+ document.querySelectorAll('[data-inbox-tab]').forEach(button=>{const selected=button.dataset.inboxTab===inboxTipo;button.classList.toggle('btn-primary',selected);button.classList.toggle('btn-outline-primary',!selected);button.setAttribute('aria-pressed',String(selected));});
+ const groups=groupInbox(inboxRows,directInboxRows,archived);
+ if(inboxPeer&&!groups.has(inboxPeer))inboxPeer=null;
+ const threads=inboxPeer?groups.get(inboxPeer):null;
+ const rows=threads||[...groups.values()].map(group=>({...group[0],no_leidos:group.reduce((n,r)=>n+Number(r.no_leidos||0),0),thread_count:group.length}));
+ list.innerHTML=(threads?'<button type="button" id="volverPersonas" class="text-button">← Todas las personas</button>':'')+rows.map(r=>`<button type="button" class="conversation-row" data-peer="${esc(r.persona_id)}" data-conversation="${esc(r.chat)}"><span class="person-initial" aria-hidden="true">${esc(r.nombre?.slice(0,1)?.toUpperCase()||'?')}</span><span class="conversation-text"><strong>${esc(r.nombre)}</strong><small>${r.thread_count>1?`${r.thread_count} conversaciones · Selecciona un chat`:esc(r.titulo)}</small><span>${esc(r.ultimo_mensaje||'Ver conversación')}</span></span><span class="conversation-meta"><small>${esc(new Date(r.ultima_fecha).toLocaleDateString('es-PE'))}</small>${Number(r.no_leidos)?`<span class="unread-count">${Number(r.no_leidos)}</span>`:''}</span></button>`).join('');
+ if(!rows.length)list.innerHTML=`<article class="empty-inbox"><h2>${archived?'No tienes chats anteriores':'No tienes conversaciones activas'}</h2><p>${archived?'Los chats de trabajos terminados o cancelados se conservan aquí.':'Las conversaciones de trabajos pendientes o activos se muestran aquí.'}</p></article>`;
+ $('#volverPersonas')?.addEventListener('click',()=>{inboxPeer=null;renderInbox();});
+ list.querySelectorAll('[data-conversation]').forEach(b=>b.onclick=()=>run(async()=>{if(!inboxPeer&&(groups.get(b.dataset.peer)||[]).length>1){inboxPeer=b.dataset.peer;renderInbox();}else await openConversation(b.dataset.conversation);},b));
 }
 document.querySelectorAll("[data-inbox-tab]").forEach(button => {
   button.onclick = () => { inboxTipo = button.dataset.inboxTab; inboxPeer = null; renderInbox(); };
@@ -179,6 +157,7 @@ document.querySelectorAll("[data-inbox-tab]").forEach(button => {
 async function openConversation(id) {
   requireUser();
 
+  if(!inboxRows.some(r=>r.conversacion_id===id)&&!directInboxRows.some(r=>"direct:"+r.id===id)){await refreshInbox();}
   conversation = id;
 
   const thread = inboxRows.find((r) => r.conversacion_id === id);
@@ -189,6 +168,10 @@ async function openConversation(id) {
 
   await view("chat");
   if(id.startsWith("direct:")) await directServiceActions();
+  else if(thread){
+   const box=$('#chatTrabajo');const progress=document.createElement('button');progress.type='button';progress.textContent='Ver seguimiento';progress.onclick=()=>run(()=>focusContract('publicacion',thread.publicacion_id),progress);box.append(' ',progress);
+   if(thread.cliente_id===user.id&&thread.estado==='abierta'&&!thread.archivado){const b=document.createElement('button');b.type='button';b.className='primary';b.textContent='Proponer fecha y horario';b.onclick=()=>proposeSchedule(`/api/contrataciones/postulaciones/${id}/horario`,thread.titulo,thread.fecha,()=>focusContract('publicacion',thread.publicacion_id),thread.precio_propuesto??thread.pago);box.append(' ',b);}
+  }
 }
 $("#actualizarBandeja").onclick = () =>
   run(refreshInbox, $("#actualizarBandeja"));

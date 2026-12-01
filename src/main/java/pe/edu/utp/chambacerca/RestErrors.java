@@ -14,7 +14,10 @@ class RestErrors {
   return ResponseEntity.badRequest().body(Map.of("error","Revisa los datos enviados","fields",fields));
  }
  @ExceptionHandler(DataIntegrityViolationException.class)
- ResponseEntity<Map<String,String>> db(DataIntegrityViolationException e){return ResponseEntity.status(409).body(Map.of("error","Los datos incumplen una restricción o el horario está ocupado."));}
+ ResponseEntity<Map<String,String>> db(DataIntegrityViolationException e){
+  for(Throwable cause=e;cause!=null;cause=cause.getCause())if(cause instanceof java.sql.SQLException sql&&"23P01".equals(sql.getSQLState()))return ResponseEntity.status(409).body(Map.of("error","El horario coincide con otro compromiso de una de las partes. Revisa la disponibilidad y deja al menos 15 minutos de separación."));
+  return ResponseEntity.status(409).body(Map.of("error","Los datos incumplen una restricción o el horario está ocupado."));
+ }
  @ExceptionHandler(ResponseStatusException.class)
  ResponseEntity<Map<String,String>> status(ResponseStatusException e){return ResponseEntity.status(e.getStatusCode()).body(Map.of("error",e.getReason()==null?"Error":e.getReason()));}
 }

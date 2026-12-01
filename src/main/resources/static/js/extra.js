@@ -62,10 +62,11 @@ async function refreshNotifications(){
   const rows = await apiRequest('/api/notificaciones');
   const pending=rows.filter(r=>!r.leida).length;
   const badge=$("#badgeNotificaciones"); badge.textContent=pending>99?"99+":pending;badge.hidden=!pending;
-  if(activeView==="notificaciones") $("#listaNotificaciones").innerHTML=rows.map(r=>`<article class="notification-item ${r.leida?"":"pending"}"><strong>${esc(r.titulo)}</strong><p>${esc(r.detalle)}</p><small>${esc(new Date(r.creada_en).toLocaleString("es-PE"))}</small>${r.leida?"":`<button data-notification="${esc(r.id)}">Marcar leída</button>`}</article>`).join("")||"<p>Sin notificaciones por ahora.</p>";
-  $("#listaNotificaciones").querySelectorAll("[data-notification]").forEach(b=>b.onclick=()=>run(async()=>{
-    await apiRequest(`/api/notificaciones/${b.dataset.notification}/leida`,{method:'PATCH'});await refreshNotifications();
-  },b));
+  if(activeView!=="notificaciones")return;
+  const list=$("#listaNotificaciones");
+  list.innerHTML=rows.map((r,i)=>`<article class="notification-item ${r.leida?'':'pending'}"><strong>${esc(r.titulo)}</strong><p>${esc(r.detalle)}</p><small>${esc(new Date(r.creada_en).toLocaleString('es-PE'))}</small><div class="notification-actions">${r.leida?'':`<button data-notification="${esc(r.id)}">Marcar leída</button>`}${r.cc_tipo==='seguimiento'&&r.cc_objetivo?`<button class="primary" data-notification-open="${i}">Ver seguimiento</button>`:r.cc_tipo==='publicacion'&&r.cc_objetivo?`<button class="primary" data-notification-open="${i}">Ver postulantes</button>`:r.cc_tipo==='reserva'&&r.cc_objetivo?`<button class="primary" data-notification-open="${i}">Ver propuesta y horario</button>`:/horario|reserva|postulaci|propuesta/i.test(r.titulo)?`<button data-notification-open="${i}">Ver mi actividad</button>`:''}</div></article>`).join('')||'<p>Sin notificaciones por ahora.</p>';
+  list.querySelectorAll('[data-notification]').forEach(b=>b.onclick=()=>run(async()=>{await apiRequest(`/api/notificaciones/${b.dataset.notification}/leida`,{method:'PATCH'});await refreshNotifications();},b));
+  list.querySelectorAll('[data-notification-open]').forEach(b=>b.onclick=()=>run(async()=>{const r=rows[Number(b.dataset.notificationOpen)];if(!r.leida)await apiRequest(`/api/notificaciones/${r.id}/leida`,{method:'PATCH'});if(r.cc_tipo==='publicacion'&&r.cc_objetivo)await loadDetail(r.cc_objetivo);else if(r.cc_tipo==='reserva'&&r.cc_objetivo){const dest=await apiRequest(`/api/contrataciones/reservas/${r.cc_objetivo}/destino`);await focusContract(dest.tipo,dest.id);}else if(r.cc_tipo==='seguimiento'&&r.cc_objetivo)await focusContract('publicacion',r.cc_objetivo);else{contractFilter='todas';await view('panel');$('#contratosPanel')?.scrollIntoView({block:'start'});}},b));
 }
 $("#leerTodas").onclick=()=>run(async()=>{
   requireUser(); await apiRequest('/api/notificaciones/leer-todas',{method:'POST'});await refreshNotifications();
@@ -82,16 +83,11 @@ function startNotifications(){
   }).subscribe();
 }
 async function directServiceActions(){
-  if(!conversation?.startsWith('direct:'))return;
-  const id=conversation.slice(7);
-  const box=$('#chatTrabajo');
-  if(!box)return;
-  box.replaceChildren();
-  box.append(document.createTextNode('Conversación directa · Acuerda los detalles antes de comenzar. '));
-  const reservar=document.createElement('button');reservar.textContent='📅 Proponer fecha y horario';
-  reservar.onclick=()=>openForm('Proponer una reserva',
-   '<label>Servicio<input name="titulo" required minlength="5" maxlength="120" placeholder="Ej. Reparación de tubería"></label><label>Fecha<input type="date" name="fecha" required></label><label>Desde<input type="time" name="inicio" required></label><label>Hasta<input type="time" name="fin" required></label><p class="muted">El trabajador deberá aceptar la propuesta. Al confirmar, se requieren 15 minutos libres entre compromisos de ambas partes.</p>',
-   async f=>{await checked(businessRpc('proponer_reserva_directa',{p_conversacion:id,p_titulo:String(f.get('titulo')).trim(),p_fecha:f.get('fecha'),p_inicio:f.get('inicio'),p_fin:f.get('fin')}));notice('Propuesta enviada. Espera que el trabajador la confirme.');});
-  const actividad=document.createElement('button');actividad.textContent='Ver contrataciones y calificar';actividad.onclick=()=>run(()=>view('panel'),actividad);
-  box.append(reservar,actividad);
+ if(!conversation?.startsWith('direct:'))return;
+ const id=conversation.slice(7),box=$('#chatTrabajo');if(!box)return;
+ if(!directInboxRows.some(r=>r.id===id))await refreshDirectInbox();
+ if(conversation!=='direct:'+id)return;
+ const row=directInboxRows.find(r=>r.id===id);box.replaceChildren(document.createTextNode('Conversación directa · Acuerda los detalles antes de comenzar. '));
+ if(row?.cliente_id===user.id){const b=document.createElement('button');b.type='button';b.className='primary';b.textContent='Proponer fecha y horario';b.onclick=()=>proposeSchedule(`/api/contrataciones/directas/${id}/horario`,null,today(),async()=>{await refreshDirectInbox();});box.append(b);}
+ const actividad=document.createElement('button');actividad.type='button';actividad.textContent='Ver contrataciones';actividad.onclick=()=>run(async()=>{await view('panel');$('#contratosPanel')?.scrollIntoView({block:'start'});},actividad);box.append(' ',actividad);
 }

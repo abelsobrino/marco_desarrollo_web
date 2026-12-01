@@ -52,8 +52,12 @@ public class ChambaService {
     select id, titulo, fecha::text as fecha, to_char(hora_inicio,'HH24:MI') as hora_inicio,
     to_char(hora_fin,'HH24:MI') as hora_fin,estado,cliente_id,trabajador_id,publicacion_id,conversacion_id
     from public.reservas_agenda where (cliente_id=? or trabajador_id=?) and fecha between ? and ?
-    and estado<>'cancelada' order by fecha,hora_inicio
-    """,uid,uid,desde,hasta);
+    and estado<>'cancelada'
+    union all
+    select id,titulo,fecha::text,to_char(hora_inicio,'HH24:MI'),to_char(hora_fin,'HH24:MI'),estado,cliente_id,trabajador_id,publicacion_id,null::uuid
+    from cc_private.horarios_publicacion where (cliente_id=? or trabajador_id=?) and fecha between ? and ? and estado='pendiente'
+    order by fecha,hora_inicio
+    """,uid,uid,desde,hasta,uid,uid,desde,hasta);
   var ex=externos.findByTrabajadorIdAndFechaBetweenOrderByFechaAscHoraInicioAsc(uid,desde,hasta).stream().filter(t->!"cancelado".equals(t.estado)).map(this::externoDto).toList();
   return Map.of("reservas",reservas,"externos",ex);
  }

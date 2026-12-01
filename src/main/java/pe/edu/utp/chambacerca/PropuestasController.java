@@ -22,7 +22,7 @@ class PropuestasController {
   UUID worker=UUID.fromString(token.getToken().getSubject());
   DatabaseActor.set(jdbc,token);
   String message=ApplicationRules.message(body.mensaje());
-  var jobs=jdbc.queryForList("select cliente_id,oficio_id from public.publicaciones where id=? and estado='abierta' and "+JobDeadline.OPEN_SQL+" for update",publicacionId);
+  var jobs=jdbc.queryForList("select cliente_id,oficio_id,titulo from public.publicaciones where id=? and estado='abierta' and "+JobDeadline.OPEN_SQL+" for update",publicacionId);
   if(jobs.isEmpty())throw new ResponseStatusException(HttpStatus.CONFLICT,"La solicitud venció o no está disponible");
   var job=jobs.get(0);
   if(worker.equals(job.get("cliente_id")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"No puedes postularte a tu propio trabajo");
@@ -30,6 +30,8 @@ class PropuestasController {
   if(Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from public.postulaciones where publicacion_id=? and trabajador_id=?)",Boolean.class,publicacionId,worker)))
    throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya enviaste una propuesta a esta publicación");
   UUID id=jdbc.queryForObject("insert into public.postulaciones(publicacion_id,trabajador_id,mensaje,precio_propuesto) values(?,?,?,?) returning id",UUID.class,publicacionId,worker,message,body.precio());
+  String nombre=jdbc.queryForObject("select nombre from public.perfiles where id=?",String.class,worker);
+  WorkflowController.notify(jdbc,(UUID)job.get("cliente_id"),"Nueva postulación",nombre+" · "+job.get("titulo"),"publicacion",publicacionId);
   return Map.of("id",id,"ok",true,"postulado",true);
  }
 }

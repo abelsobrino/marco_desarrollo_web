@@ -152,9 +152,11 @@ function ordenarSolicitudes(rows) {
 }
 function markApplicationSent(button){
   const card=button.closest('.job-card');
+  if(button.hasAttribute('data-helper-apply'))button.dataset.helperType='ayudante';
   const tag=card?.querySelector('.job-card-top .tag');
   if(tag)tag.innerHTML='<span class="application-status">Postulado</span>';
   button.disabled=true;button.removeAttribute('data-apply');button.removeAttribute('data-helper-apply');button.textContent='Propuesta enviada';button.classList.add('application-sent');
+  if(card&&!card.querySelector('[data-view-application]')){const b=document.createElement('button');b.type='button';b.dataset.viewApplication=card.dataset.jobId;b.dataset.contractType=button.dataset.helperType||'publicacion';b.textContent='Ver postulación';button.after(b);}
 }
 function fechaSolicitud(p) { return `${p.fecha}${p.hora_requerida?' · '+String(p.hora_requerida).slice(0,5):''}`; }
 function jobCard(p, extra = "") {
@@ -264,7 +266,7 @@ async function search(applyFilters = false) {
           p,
           p.cliente_id === user?.id
             ? "<p>Esta es tu publicación.</p>"
-            : p.postulado ? '<button type="button" disabled class="application-sent">Propuesta enviada</button>' : `
+            : p.postulado ? `<button type="button" disabled class="application-sent">Propuesta enviada</button> <button type="button" data-view-application="${esc(p.id)}" data-contract-type="publicacion">Ver postulación</button>` : `
               <button
                 data-apply="${p.id}"
                 class="primary"
@@ -332,7 +334,7 @@ async function search(applyFilters = false) {
         });
       if(helpers.length){
         $('#resultados').insertAdjacentHTML('beforeend',helpers.map(p=>jobCard(p,
-          `<span class="tag">Ayudante requerido · Por ${esc(p.solicitante)}</span>${p.postulado?'<button type="button" disabled class="application-sent">Propuesta enviada</button>':`<button class="primary" data-helper-apply="${esc(p.id)}">Ofrecerme como ayudante</button>`}`)).join(''));
+          `<span class="tag">Ayudante requerido · Por ${esc(p.solicitante)}</span>${p.postulado?`<button type="button" disabled class="application-sent">Propuesta enviada</button> <button type="button" data-view-application="${esc(p.id)}" data-contract-type="ayudante">Ver postulación</button>`:`<button class="primary" data-helper-apply="${esc(p.id)}">Ofrecerme como ayudante</button>`}`)).join(''));
         rows=ordenarSolicitudes(rows.concat(helpers));
 
         const container=$('#resultados');
@@ -379,6 +381,8 @@ setInterval(()=>{
   $("#resultsCount").textContent=`${count} resultado${count===1?'':'s'}`;
   if(!count)container.innerHTML='<article><h2>No hay solicitudes vigentes</h2><p>Busca nuevamente para encontrar nuevas oportunidades.</p></article>';
 },15000);
+let showArchivedJobs=false, archivedJobsOwner=null;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-view-application]');if(b)run(()=>focusContract(b.dataset.contractType||'publicacion',b.dataset.viewApplication),b);});
 async function loadPanel() {
   requireUser();
   const helper=mode==='trabajos';
@@ -386,6 +390,7 @@ async function loadPanel() {
   $('#seccionAyudantes').hidden=!helper;
   $('#tituloPublicaciones').hidden=helper;
   $('#misPublicaciones').hidden=helper;
+  $('#archivoPublicaciones').hidden=helper;
   $('#tituloPostulaciones').hidden=!helper;
   $('#misPostulaciones').hidden=!helper;
   if(helper){
@@ -401,8 +406,8 @@ async function loadPanel() {
     $('#misAyudantes').innerHTML=helps.map(p=>jobCard(p,
       `<p class="tag">Ayudante requerido</p><button data-ayudante-detail="${esc(p.id)}">Ver postulantes</button>${p.estado==='abierta'?` <button data-ayudante-cancel="${esc(p.id)}">Cancelar búsqueda</button>`:''}`)).join('')||'<p>Todavía no buscas ayudantes. Usa el botón «Buscar ayudante».</p>';
     $('#misPostulaciones').innerHTML=(applications.map(a=>jobCard(a.publicaciones,
-      `<p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Tu propuesta: ${money(a.precio_propuesto)}</strong></p>`:''}<p>${a.publicaciones.trabajador_id===user.id?'Fuiste seleccionado':a.publicaciones.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p>`)).join('')+
-      helpApplications.map(a=>jobCard(a,`<span class="tag">Ayudante requerido</span><p>${esc(a.mensaje)}</p><p>${a.ayudante_seleccionado===user.id?'¡Fuiste seleccionado!':a.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p>`)).join(''))||'<p>Aún no enviaste propuestas a trabajos ni a ayudantes.</p>';
+      `<p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Tu propuesta: ${money(a.precio_propuesto)}</strong></p>`:''}<p>${a.publicaciones.trabajador_id===user.id?'Fuiste seleccionado':a.publicaciones.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p><button data-view-application="${esc(a.publicaciones.id)}" data-contract-type="publicacion">Ver postulación</button>`)).join('')+
+      helpApplications.map(a=>jobCard(a,`<span class="tag">Ayudante requerido</span><p>${esc(a.mensaje)}</p><p>${a.ayudante_seleccionado===user.id?'¡Fuiste seleccionado!':a.estado==='abierta'?'Pendiente de selección':'Proceso cerrado'}</p><button data-view-application="${esc(a.ayudante_id)}" data-contract-type="ayudante">Ver postulación</button>`)).join(''))||'<p>Aún no enviaste propuestas a trabajos ni a ayudantes.</p>';
     document.querySelectorAll('[data-ayudante-detail]').forEach(b=>b.onclick=()=>run(async()=>{
       const proposals=await apiRequest(`/api/trabajador/ayudantes/${b.dataset.ayudanteDetail}/postulaciones`);
       openForm('Propuestas para tu ayudante',proposals.map(x=>`<article><strong>${esc(x.nombre)}</strong><p>${esc(x.mensaje)}</p><button type="button" data-contact-applicant="${esc(x.trabajador_id)}">Enviar mensaje privado</button> ${x.cc_rechazado_en?'<span class="tag">Rechazado</span>':`<button type="button" data-ayudante-select="${esc(x.id)}">Seleccionar</button> <button type="button" data-ayudante-reject="${esc(x.id)}">Rechazar</button>`}</article>`).join('')||'<p>Aún no recibiste propuestas.</p>',async()=>{});
@@ -424,8 +429,13 @@ async function loadPanel() {
       }));
   }else{
     const jobs=await apiRequest('/api/actividad/publicaciones');
-    $('#resumenTrabajos').textContent=`${jobs.length} solicitud(es) de servicio publicadas`;
-    $('#misPublicaciones').innerHTML=jobs.map(p=>jobCard(p,`<button data-detail="${p.id}">Ver postulantes y gestionar</button>`)).join('')||'<p>Aún no publicaste trabajos.</p>';
+    if(archivedJobsOwner!==user.id){archivedJobsOwner=user.id;showArchivedJobs=false;}
+    const archived=jobs.filter(p=>p.cc_archivada_en).length;
+    $('#resumenTrabajos').textContent=`${jobs.length-archived} solicitud(es) visibles · ${archived} archivada(s)`;
+    $('#archivoPublicaciones').innerHTML=`<label class="check"><input type="checkbox" id="mostrarArchivoPublicaciones" ${showArchivedJobs?'checked':''}> Mostrar archivadas (${archived})</label>`;
+    $('#mostrarArchivoPublicaciones').onchange=e=>{showArchivedJobs=e.target.checked;run(loadPanel);};
+    $('#misPublicaciones').innerHTML=jobs.filter(p=>showArchivedJobs||!p.cc_archivada_en).map(p=>jobCard(p,`<button data-detail="${esc(p.id)}">Ver postulantes y gestionar</button>${p.estado!=='asignada'?` <button data-archive-job="${esc(p.id)}" data-restore="${Boolean(p.cc_archivada_en)}">${p.cc_archivada_en?'Restaurar':p.estado==='abierta'?'Cancelar y archivar':'Archivar'}</button>`:''}`)).join('')||'<p>No tienes publicaciones visibles.</p>';
+    $('#misPublicaciones').querySelectorAll('[data-archive-job]').forEach(b=>b.onclick=()=>run(()=>archivePublication(b.dataset.archiveJob,b.dataset.restore!=='true'),b));
   }
   bindDetails($('#panel'));
   await loadContracts();
@@ -458,10 +468,11 @@ async function loadDetail(id) {
   const {publicacion:p,postulaciones:apps,calificaciones:reviews}=await apiRequest(`/api/actividad/publicaciones/${encodeURIComponent(id)}`);
   let controls = "";
   if (p.estado === "abierta")
-    controls = '<button id="editarTrabajo">Editar publicación</button> <button id="cancelarTrabajo">Cancelar publicación</button>';
+    controls = '<button id="editarTrabajo">Editar publicación</button> <button id="cancelarTrabajo">Cancelar y archivar</button>';
+  if(p.estado==='cancelada')controls='<button id="cancelarTrabajo">Archivar publicación</button>';
   if (p.estado === "asignada")
     controls =
-      '<button id="programarTrabajo">📅 Definir horario</button> <button id="verProgresoTrabajo" class="primary">Gestionar progreso</button>';
+      (p.horario_acordado?'':'<button id="programarTrabajo">Definir horario</button> ')+'<button id="verProgresoTrabajo" class="primary">Gestionar progreso</button>';
   if (p.estado === "finalizada") controls='<button id="verProgresoTrabajo" class="primary">Ver progreso y calificación</button>';
   $("#detalleContenido").innerHTML =
     jobCard(p, controls) +
@@ -472,7 +483,7 @@ async function loadDetail(id) {
     apps
       .map(
         (a) =>
-          `<article><h2>${esc(a.perfiles.nombre)}</h2><p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Precio propuesto: ${money(a.precio_propuesto)}</strong></p>`:''}${p.trabajador_id === a.trabajador_id ? '<span class="tag">Seleccionado</span>' : ""}<div class="tabs"><button data-worker-profile="${esc(a.trabajador_id)}"><i class="fa-solid fa-star" aria-hidden="true"></i> Perfil y reseñas</button><button data-contact-applicant="${esc(a.trabajador_id)}">Enviar mensaje privado</button>${p.estado === "abierta" && !a.cc_rechazado_en ? `<button data-accept="${a.id}" class="primary">Seleccionar trabajador</button> <button data-reject-applicant="${a.id}">Rechazar propuesta</button>` : a.cc_rechazado_en ? '<span class="tag">Rechazado</span>' : ""}</div></article>`,
+          `<article><h2>${esc(a.perfiles.nombre)}</h2><p>${esc(a.mensaje)}</p>${a.precio_propuesto?`<p><strong>Precio propuesto: ${money(a.precio_propuesto)}</strong></p>`:''}${p.trabajador_id === a.trabajador_id ? '<span class="tag">Seleccionado</span>' : ""}<div class="tabs"><button data-worker-profile="${esc(a.trabajador_id)}"><i class="fa-solid fa-star" aria-hidden="true"></i> Perfil y reseñas</button>${(p.estado==='abierta'&&!a.cc_rechazado_en)||(p.estado==='asignada'&&p.trabajador_id===a.trabajador_id)||a.tiene_chat?`<button data-job-chat="${esc(a.id)}" data-existing="${Boolean(a.tiene_chat)}">Abrir chat del trabajo</button>`:''}${p.estado === "abierta" && !a.cc_rechazado_en ? `<button data-job-schedule="${esc(a.id)}" class="primary">Proponer fecha y horario</button> <button data-reject-applicant="${a.id}">Rechazar propuesta</button>` : a.cc_rechazado_en ? '<span class="tag">Rechazado</span>' : ""}</div></article>`,
       )
       .join("");
   if (!apps.length)
@@ -483,25 +494,8 @@ async function loadDetail(id) {
   bindDetails($("#detalleContenido"));
   bindWorkerProfiles($("#detalleContenido"));
   bindApplicantContact($("#detalleContenido"));
-  $("#detalleContenido")
-    .querySelectorAll("[data-accept]")
-    .forEach(
-      (b) =>
-        (b.onclick = () =>
-          openForm(
-            "Seleccionar trabajador",
-            "<p>La publicación dejará de recibir postulaciones y quedará asignada a esta persona.</p>",
-            async () => {
-              await checked(
-                businessRpc("aceptar_postulacion", {
-                  p_postulacion: b.dataset.accept,
-                }),
-              );
-              await loadDetail(id);
-              notice("Trabajo asignado.");
-            },
-          )),
-    );
+  $('#detalleContenido').querySelectorAll('[data-job-chat]').forEach(b=>b.onclick=()=>run(async()=>{if(b.dataset.existing!=='true')await apiRequest(`/api/contrataciones/postulaciones/${b.dataset.jobChat}/chat`,{method:'POST',body:{}});await refreshInbox();await openConversation(b.dataset.jobChat);},b));
+  $('#detalleContenido').querySelectorAll('[data-job-schedule]').forEach(b=>b.onclick=()=>{const a=apps.find(a=>a.id===b.dataset.jobSchedule);proposeSchedule(`/api/contrataciones/postulaciones/${a.id}/horario`,p.titulo,p.fecha,()=>focusContract('publicacion',id),a.precio_propuesto??p.pago);});
   $('#detalleContenido').querySelectorAll('[data-reject-applicant]').forEach(b=>b.onclick=()=>openForm('Rechazar propuesta','<p>Esta persona no podrá ser seleccionada para esta publicación.</p>',async()=>{await apiRequest(`/api/contrataciones/publicacion/${id}/postulantes/${b.dataset.rejectApplicant}/rechazar`,{method:'PATCH',body:{}});await loadDetail(id);notice('Propuesta rechazada.');}));
   const state = (button, status, title) => {
     if ($(button))
@@ -538,8 +532,8 @@ async function loadDetail(id) {
   if ($('#programarTrabajo')) $('#programarTrabajo').onclick=()=>openForm('Programar horario',
     '<label>Desde<input type="time" name="inicio" required></label><label>Hasta<input type="time" name="fin" required></label><p class="muted">Se usará la fecha de la publicación. Debes dejar al menos 15 minutos entre compromisos de ambas partes.</p>',
     async f=>{await checked(businessRpc('programar_publicacion',{p_publicacion:id,p_inicio:f.get('inicio'),p_fin:f.get('fin')}));notice('Horario guardado.');await loadDetail(id);});
-  state("#cancelarTrabajo", "cancelada", "Cancelar publicación");
-  if($('#verProgresoTrabajo'))$('#verProgresoTrabajo').onclick=()=>run(async()=>{await view('panel');document.querySelector('#contratosPanel')?.scrollIntoView({block:'start'});},$('#verProgresoTrabajo'));
+  if($("#cancelarTrabajo"))$("#cancelarTrabajo").onclick=()=>run(()=>archivePublication(id,true),$("#cancelarTrabajo"));
+  if($('#verProgresoTrabajo'))$('#verProgresoTrabajo').onclick=()=>run(async()=>{await focusContract('publicacion',id);},$('#verProgresoTrabajo'));
   detailRouteId=id;
   await view("detalle");
 }
@@ -589,8 +583,8 @@ function renderAgenda(){
    const estado=document.createElement('span');estado.className='agenda-estado';estado.textContent=r.estado==='pendiente'?'Pendiente de aprobación':r.estado==='confirmada'?'✓ Confirmada':r.estado==='finalizada'?'Finalizada':'Cancelada';
    const acciones=document.createElement('div');acciones.className='tabs';
    const boton=(texto,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=texto;b.onclick=()=>run(fn,b);acciones.append(b);};
-   if(r.estado==='pendiente'&&r.trabajador_id===user.id) {boton('Aceptar',async()=>{await checked(businessRpc('responder_reserva_directa',{p_reserva:r.id,p_aceptar:true}));await loadAgenda();notice('Reserva confirmada.');});boton('Rechazar',async()=>{await checked(businessRpc('responder_reserva_directa',{p_reserva:r.id,p_aceptar:false}));await loadAgenda();});}
-   if(['pendiente','confirmada'].includes(r.estado))boton('Cancelar reserva',async()=>{if(!confirm('¿Cancelar esta reserva?'))return;await checked(businessRpc('cancelar_reserva_agenda',{p_reserva:r.id}));await loadAgenda();});
+   if(r.estado==='pendiente'&&r.trabajador_id===user.id) {boton('Aceptar',async()=>{await answerReservation(r.id,true);});boton('Rechazar',async()=>{await answerReservation(r.id,false);});}
+   if((r.estado==='pendiente'&&r.cliente_id===user.id)||(r.estado==='confirmada'&&!r.publicacion_id))boton('Cancelar reserva',async()=>{if(!confirm('¿Cancelar esta reserva?'))return;if(r.estado==='pendiente'&&r.cliente_id===user.id)await apiRequest(`/api/contrataciones/reservas/${r.id}/cancelar`,{method:'PATCH',body:{}});else await checked(businessRpc('cancelar_reserva_agenda',{p_reserva:r.id}));await loadAgenda();await loadContracts();});
    box.append(h,horario,estado,acciones);panel.append(box);
  }
  for(const e of externos){

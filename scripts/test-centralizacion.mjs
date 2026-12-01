@@ -26,6 +26,6 @@ assert.match(business,/where p\.id=\? and p\.cliente_id=\?/);
 assert.match(business,/chatMember\(u,id\)/);
 assert.match(business,/where perfil_id=\? and oficio_id=\?/);
 assert.match(business,/@Max\(70\)/);
-assert.deepEqual(readdirSync(new URL('sql/',root)).sort(),['01-centralizacion-v1.0.10.sql','02-ajuste-postulaciones-v1.0.10.sql','03-agenda-15-min-v1.0.10.sql','04-reputacion-v1.0.11.sql']);
+assert.deepEqual(readdirSync(new URL('sql/',root)).sort(),['01-centralizacion-v1.0.10.sql','02-ajuste-postulaciones-v1.0.10.sql','03-agenda-15-min-v1.0.10.sql','04-reputacion-v1.0.11.sql','05-flujo-v1.0.12.sql']);
 assert.doesNotMatch(sql,/'rpc\/postular'/);
 console.log('PASS: no hay llamadas directas a tablas/RPC/Edge Functions en JS; lista RPC coherente con SQL; guardas y migraciones verificadas estáticamente.');

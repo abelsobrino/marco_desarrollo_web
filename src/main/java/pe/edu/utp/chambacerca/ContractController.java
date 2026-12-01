@@ -44,12 +44,38 @@ class ContractController {
   UUID uid=identity.current(token);var list=jdbc.queryForList("select * from cc_private.contratos where cliente_id=? or trabajador_id=? order by fecha desc,id limit 200",uid,uid);
   var result=new ArrayList<Map<String,Object>>();for(var c:list)result.add(dto(String.valueOf(c.get("tipo")),c,uid));
   var pending=jdbc.queryForList("""
-   select c.tipo,c.id,c.titulo,c.fecha,c.estado,a.cc_rechazado_en from cc_private.contratos c join public.postulaciones a on c.tipo='publicacion' and c.id=a.publicacion_id
+   select c.tipo,c.id,c.titulo,c.fecha,c.estado,a.cc_rechazado_en,a.id postulacion_id,c.cliente_id from cc_private.contratos c join public.postulaciones a on c.tipo='publicacion' and c.id=a.publicacion_id
    where a.trabajador_id=? and c.trabajador_id is distinct from ?
-   union all select c.tipo,c.id,c.titulo,c.fecha,c.estado,a.cc_rechazado_en from cc_private.contratos c join public.ayudante_postulaciones a on c.tipo='ayudante' and c.id=a.ayudante_id
+   union all select c.tipo,c.id,c.titulo,c.fecha,c.estado,a.cc_rechazado_en,a.id,c.cliente_id from cc_private.contratos c join public.ayudante_postulaciones a on c.tipo='ayudante' and c.id=a.ayudante_id
    where a.trabajador_id=? and c.trabajador_id is distinct from ? order by fecha desc limit 200
    """,uid,uid,uid,uid);
-  for(var c:pending){var out=new LinkedHashMap<>(c);out.put("progreso","abierta".equals(c.get("estado"))&&c.get("cc_rechazado_en")==null?"negociacion":"rechazado");out.put("es_cliente",false);out.put("puede_calificar",false);result.add(out);}return result;
+  for(var c:pending){var out=new LinkedHashMap<>(c);out.put("progreso","abierta".equals(c.get("estado"))&&c.get("cc_rechazado_en")==null?"negociacion":"rechazado");out.put("es_cliente",false);out.put("puede_calificar",false);result.add(out);}
+  // Carga agrupada: no consulta cada reserva o chat por separado.
+  var scheduleRows=jdbc.queryForList("""
+   with agenda as (
+    select id,publicacion_id,trabajador_id,cliente_id,fecha,hora_inicio,hora_fin,estado,conversacion_id,creado_en from public.reservas_agenda
+    union all select id,publicacion_id,trabajador_id,cliente_id,fecha,hora_inicio,hora_fin,estado,null::uuid,creado_en from cc_private.horarios_publicacion where estado<>'confirmada'
+   )
+   select distinct on (r.publicacion_id is null,coalesce(r.publicacion_id,r.id))
+   r.id,r.publicacion_id,r.trabajador_id,r.cliente_id,r.fecha::text fecha,to_char(r.hora_inicio,'HH24:MI') inicio,to_char(r.hora_fin,'HH24:MI') fin,r.estado,r.conversacion_id,p.nombre contacto
+   from agenda r join public.perfiles p on p.id=case when r.cliente_id=? then r.trabajador_id else r.cliente_id end
+   where (r.cliente_id=? or r.trabajador_id=?)
+   order by r.publicacion_id is null,coalesce(r.publicacion_id,r.id),(r.estado='pendiente') desc,(r.estado='confirmada') desc,r.creado_en desc,r.id
+   """,uid,uid,uid);
+  var schedules=new HashMap<String,Map<String,Object>>();for(var r:scheduleRows)schedules.put(r.get("publicacion_id")==null?"reserva:"+r.get("id"):"publicacion:"+r.get("publicacion_id"),r);
+  var chats=new HashMap<String,UUID>();for(var a:jdbc.queryForList("select a.id,a.publicacion_id,a.trabajador_id from public.postulaciones a join public.publicaciones p on p.id=a.publicacion_id where (p.cliente_id=? or a.trabajador_id=?) and exists(select 1 from public.mensajes m where m.postulacion_id=a.id)",uid,uid))chats.put(a.get("publicacion_id")+":"+a.get("trabajador_id"),(UUID)a.get("id"));
+  var archived=new HashSet<>(jdbc.queryForList("select id from public.publicaciones where cliente_id=? and cc_archivada_en is not null",UUID.class,uid));
+  for(var c:result){
+   String type=String.valueOf(c.get("tipo"));UUID id=(UUID)c.get("id");boolean client=Boolean.TRUE.equals(c.get("es_cliente"));
+   var h=schedules.get(type+":"+id);if(h!=null)c.put("horario",h);
+   if(type.equals("publicacion")){
+    c.put("archivada",client&&archived.contains(id));
+    UUID peer=client?(UUID)c.get("trabajador_id"):uid;
+    if(client&&peer==null&&h!=null)peer=(UUID)h.get("trabajador_id");
+    UUID chat=chats.get(id+":"+peer);if(chat!=null)c.put("chat_id",chat);
+   }
+  }
+  result.sort(Comparator.comparing(c->String.valueOf(c.get("fecha")),Comparator.reverseOrder()));return result;
  }
  @PatchMapping("/api/contrataciones/{tipo}/{id}/progreso") @Transactional Map<String,Object> progress(@PathVariable String tipo,@PathVariable UUID id,JwtAuthenticationToken token,@RequestBody Map<String,String> body){
   UUID uid=identity.current(token);DatabaseActor.set(jdbc,token);Source s=source(tipo);var c=contract(tipo,id,uid,true);
@@ -71,6 +97,10 @@ class ContractController {
   if(!"abierta".equals(c.get("estado"))||!Set.of("publicacion","ayudante").contains(tipo))throw conflict("La negociación ya terminó");
   String table=tipo.equals("publicacion")?"postulaciones":"ayudante_postulaciones",fk=tipo.equals("publicacion")?"publicacion_id":"ayudante_id";
   UUID peer=jdbc.query("update public."+table+" set cc_rechazado_en=now() where id=? and "+fk+"=? and cc_rechazado_en is null returning trabajador_id",(rs,n)->(UUID)rs.getObject(1),postulacion,id).stream().findFirst().orElseThrow(()->conflict("Propuesta no disponible"));
+  if(tipo.equals("publicacion")){
+   jdbc.update("update cc_private.horarios_publicacion set estado='cancelada' where publicacion_id=? and trabajador_id=? and estado='pendiente'",id,peer);
+   jdbc.update("update public.reservas_agenda set estado='cancelada' where publicacion_id=? and trabajador_id=? and estado='pendiente'",id,peer);
+  }
   jdbc.update("insert into public.notificaciones(id,usuario_id,titulo,detalle,leida,creada_en) values(gen_random_uuid(),?,?,?,false,now())",peer,"Propuesta rechazada",String.valueOf(c.get("titulo")));return Map.of("ok",true);
  }
  @PostMapping(value="/api/contrataciones/{tipo}/{id}/resena",consumes=MediaType.MULTIPART_FORM_DATA_VALUE) @Transactional @ResponseStatus(HttpStatus.CREATED)
