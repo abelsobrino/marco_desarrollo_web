@@ -132,6 +132,21 @@ class WorkflowController {
   jdbc.update("update public.reservas_agenda set estado='cancelada' where id=?",id);
   notify(jdbc,(UUID)r.get("trabajador_id"),"Propuesta de horario retirada",String.valueOf(r.get("titulo")),"reserva",id);return Map.of("ok",true);
  }
+ // Cancela una contratación confirmada desde la agenda, sin borrar su historial.
+ @PatchMapping("/reservas/{id}/cancelar-confirmada") @Transactional Map<String,Object> cancelConfirmedJob(@PathVariable UUID id,JwtAuthenticationToken token){
+  UUID uid=identity.current(token);DatabaseActor.set(jdbc,token);
+  var preview=one("select publicacion_id from public.reservas_agenda where id=? and publicacion_id is not null and (cliente_id=? or trabajador_id=?)",id,uid,uid);
+  UUID job=(UUID)preview.get("publicacion_id");
+  // Mismo orden de bloqueo que la confirmación y el progreso: publicación, reserva.
+  var p=one("select estado,cc_inicio_en,cliente_id,trabajador_id,titulo from public.publicaciones where id=? and (cliente_id=? or trabajador_id=?) for update",job,uid,uid);
+  var r=one("select estado,cc_inicio_en,cliente_id,trabajador_id from public.reservas_agenda where id=? and publicacion_id=? and (cliente_id=? or trabajador_id=?) for update",id,job,uid,uid);
+  if(!"asignada".equals(p.get("estado"))||!"confirmada".equals(r.get("estado"))||p.get("cc_inicio_en")!=null||r.get("cc_inicio_en")!=null||!Objects.equals(p.get("cliente_id"),r.get("cliente_id"))||!Objects.equals(p.get("trabajador_id"),r.get("trabajador_id")))throw conflict("Solo puedes cancelar una contratación confirmada que aún no ha iniciado.");
+  jdbc.update("update public.publicaciones set estado='cancelada' where id=?",job);
+  jdbc.update("update public.reservas_agenda set estado='cancelada' where id=?",id);
+  UUID peer=(UUID)r.get(uid.equals(r.get("cliente_id"))?"trabajador_id":"cliente_id");
+  notify(jdbc,peer,"Reserva cancelada",String.valueOf(p.get("titulo")),"seguimiento",job);
+  return Map.of("ok",true);
+ }
  @PatchMapping("/publicacion/{id}/archivo") @Transactional Map<String,Object> archive(@PathVariable UUID id,JwtAuthenticationToken token,@Valid @RequestBody Archive request){
   UUID uid=identity.current(token);DatabaseActor.set(jdbc,token);
   var p=one("select estado,titulo from public.publicaciones where id=? and cliente_id=? for update",id,uid);

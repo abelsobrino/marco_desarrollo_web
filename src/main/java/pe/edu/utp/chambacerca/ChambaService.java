@@ -50,11 +50,12 @@ public class ChambaService {
   if(desde.isAfter(hasta)||desde.plusDays(31).isBefore(hasta))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Consulta como máximo 31 días");
   var reservas=jdbc.queryForList("""
     select id, titulo, fecha::text as fecha, to_char(hora_inicio,'HH24:MI') as hora_inicio,
-    to_char(hora_fin,'HH24:MI') as hora_fin,estado,cliente_id,trabajador_id,publicacion_id,conversacion_id
+    to_char(hora_fin,'HH24:MI') as hora_fin,estado,cliente_id,trabajador_id,publicacion_id,conversacion_id,
+    (estado='confirmada' and cc_inicio_en is null and exists(select 1 from public.publicaciones p where p.id=reservas_agenda.publicacion_id and p.estado='asignada' and p.cc_inicio_en is null and p.cliente_id=reservas_agenda.cliente_id and p.trabajador_id=reservas_agenda.trabajador_id)) as puede_cancelar_publicacion
     from public.reservas_agenda where (cliente_id=? or trabajador_id=?) and fecha between ? and ?
     and estado<>'cancelada'
     union all
-    select id,titulo,fecha::text,to_char(hora_inicio,'HH24:MI'),to_char(hora_fin,'HH24:MI'),estado,cliente_id,trabajador_id,publicacion_id,null::uuid
+    select id,titulo,fecha::text,to_char(hora_inicio,'HH24:MI'),to_char(hora_fin,'HH24:MI'),estado,cliente_id,trabajador_id,publicacion_id,null::uuid,false
     from cc_private.horarios_publicacion where (cliente_id=? or trabajador_id=?) and fecha between ? and ? and estado='pendiente'
     order by fecha,hora_inicio
     """,uid,uid,desde,hasta,uid,uid,desde,hasta);

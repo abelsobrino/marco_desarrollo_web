@@ -584,7 +584,15 @@ function renderAgenda(){
    const acciones=document.createElement('div');acciones.className='tabs';
    const boton=(texto,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=texto;b.onclick=()=>run(fn,b);acciones.append(b);};
    if(r.estado==='pendiente'&&r.trabajador_id===user.id) {boton('Aceptar',async()=>{await answerReservation(r.id,true);});boton('Rechazar',async()=>{await answerReservation(r.id,false);});}
-   if((r.estado==='pendiente'&&r.cliente_id===user.id)||(r.estado==='confirmada'&&!r.publicacion_id))boton('Cancelar reserva',async()=>{if(!confirm('¿Cancelar esta reserva?'))return;if(r.estado==='pendiente'&&r.cliente_id===user.id)await apiRequest(`/api/contrataciones/reservas/${r.id}/cancelar`,{method:'PATCH',body:{}});else await checked(businessRpc('cancelar_reserva_agenda',{p_reserva:r.id}));await loadAgenda();await loadContracts();});
+   if((r.estado==='pendiente'&&r.cliente_id===user.id)||(r.estado==='confirmada'&&(!r.publicacion_id||r.puede_cancelar_publicacion)))boton('Cancelar reserva',async()=>{
+     if(!confirm(r.estado==='confirmada'&&r.publicacion_id?'¿Cancelar esta contratación y liberar el horario de ambas agendas?':'¿Cancelar esta reserva?'))return;
+     if(r.estado==='pendiente'&&r.cliente_id===user.id)await apiRequest(`/api/contrataciones/reservas/${r.id}/cancelar`,{method:'PATCH',body:{}});
+     else if(r.publicacion_id)await apiRequest(`/api/contrataciones/reservas/${r.id}/cancelar-confirmada`,{method:'PATCH',body:{}});
+     else await checked(businessRpc('cancelar_reserva_agenda',{p_reserva:r.id}));
+     await loadAgenda();
+     if(r.estado==='confirmada'&&r.publicacion_id){await loadPanel();await refreshNotifications();notice('Reserva cancelada.');}
+     else await loadContracts();
+   });
    box.append(h,horario,estado,acciones);panel.append(box);
  }
  for(const e of externos){
